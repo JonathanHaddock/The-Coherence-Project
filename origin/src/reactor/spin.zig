@@ -50,6 +50,9 @@ pub const Result = struct {
     lost_ends: usize,
     lost_wall: usize,
     passed_squeeze: usize, // ions that got past the squeeze at least once
+    // losses sorted by where each ion started: 5 bands from the centre line out
+    started_in_band: [5]usize,
+    lost_in_band: [5]usize,
     omega: f64, // rad/s
     pub fn deinit(self: Result, gpa: std.mem.Allocator) void {
         gpa.free(self.t);
@@ -200,6 +203,8 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     var lost_ends: usize = 0;
     var lost_wall: usize = 0;
     var passed: usize = 0;
+    var started_in_band = [5]usize{ 0, 0, 0, 0, 0 };
+    var lost_in_band = [5]usize{ 0, 0, 0, 0, 0 };
 
     for (0..p.ions) |i| {
         // start in the middle slice, spread evenly over the inner 60% of the radius
@@ -259,6 +264,9 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
         while (next_sample <= p.samples) : (next_sample += 1) {
             if (alive) alive_at[next_sample] += 1;
         }
+        const band: usize = @min(4, @as(usize, @intFromFloat(rr / (0.6 * p.radius) * 5)));
+        started_in_band[band] += 1;
+        if (!alive) lost_in_band[band] += 1;
     }
 
     const n: f64 = @floatFromInt(p.ions);
@@ -266,7 +274,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
         t_out[k] = p.t_end * 1e6 * @as(f64, @floatFromInt(k)) / @as(f64, @floatFromInt(p.samples));
         kept[k] = @as(f64, @floatFromInt(alive_at[k])) / n;
     }
-    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .passed_squeeze = passed, .omega = spinRate(p) };
+    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .passed_squeeze = passed, .started_in_band = started_in_band, .lost_in_band = lost_in_band, .omega = spinRate(p) };
 }
 
 test "no spin, no collisions: losses only from the initial escape cone" {
@@ -390,4 +398,16 @@ test "fan plate holds far more voltage than a plate at the squeeze" {
     const a = plate(.{ .b0 = 3, .mirror = 5, .radius = 0.3 }, .{});
     const b = plate(.{ .b0 = 3, .mirror = 5, .radius = 0.3, .fan_len = 1, .b_plate = 0.2 }, .{});
     try std.testing.expect(b.v_arc / a.v_arc > 8);
+}
+
+/// Loss time measured from the tail of a run (after the first rush out of the
+/// escape cone), in seconds of simulated time. Returns inf if nothing was lost.
+pub fn tailLossTime(r: Result, t_end: f64) f64 {
+    const n = r.kept.len - 1;
+    const start = n * 3 / 10;
+    const k1 = r.kept[start];
+    const k2 = r.kept[n];
+    if (k2 <= 0 or k1 <= k2) return std.math.inf(f64);
+    const dt = t_end * @as(f64, @floatFromInt(n - start)) / @as(f64, @floatFromInt(n));
+    return dt / @log(k1 / k2);
 }

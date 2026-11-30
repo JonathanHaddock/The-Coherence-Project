@@ -1,0 +1,214 @@
+//! Power bookkeeping for the spinning straight tube, wrapped in a fission blanket.
+//!
+//! The particle model (spin.zig) says how long ions stay in, measured in
+//! collision times. This file turns that into watts:
+//!
+//!   fusion out       deuterium-tritium burn rate from heat and density
+//!   helium heating   the 20% of fusion energy that stays in the plasma
+//!   leak loss        every ion that escapes takes an electron with it; the pair
+//!                    carries off its heat plus the electron's push through the
+//!                    wall's voltage layer
+//!   spin drive       each escaping ion leaves with its spin energy, which the
+//!                    plates must keep putting back
+//!   gas drag         neutral gas near the edge trades places with fast ions,
+//!                    stealing spin energy
+//!   radiation        electrons swerving past ions shine light away
+//!   blanket          fusion neutrons split thorium around the tube, multiplying
+//!                    neutron energy
+//!
+//! Formulas are standard plasma-handbook fits. Numbers marked "illustrative"
+//! are placeholders to argue with, not measurements.
+
+const std = @import("std");
+
+pub const mu0 = 4e-7 * std.math.pi;
+pub const e_charge = 1.602176634e-19;
+pub const amu = 1.66053906660e-27;
+pub const mev = 1e6 * e_charge;
+
+/// Deuterium-tritium burn rate per pair density (m^3/s) at ion heat t_kev.
+/// Standard fit, good from 0.2 to 100 keV.
+pub fn dtReactivity(t_kev: f64) f64 {
+    const bg = 34.3827;
+    const mrc2 = 1124656.0;
+    const c1 = 1.17302e-9;
+    const c2 = 1.51361e-2;
+    const c3 = 7.51886e-2;
+    const c4 = 4.60643e-3;
+    const c5 = 1.35e-2;
+    const c6 = -1.0675e-4;
+    const c7 = 1.366e-5;
+    const t = t_kev;
+    const theta = t / (1 - t * (c2 + t * (c4 + t * c6)) / (1 + t * (c3 + t * (c5 + t * c7))));
+    const xi = std.math.cbrt(bg * bg / (4 * theta));
+    const cm3 = c1 * theta * @sqrt(xi / (mrc2 * t * t * t)) * @exp(-3 * xi);
+    return cm3 * 1e-6;
+}
+
+/// Time for an ion's direction to get scrambled by run-ins with other ions (s).
+/// Handbook formula, density in m^-3, mass in proton masses.
+pub fn ionCollisionTime(n: f64, t_kev: f64, mass_amu: f64) f64 {
+    const ln_lambda = 17.0;
+    const t_ev = t_kev * 1e3;
+    const n_cm3 = n * 1e-6;
+    return 2.09e7 * std.math.pow(f64, t_ev, 1.5) * @sqrt(mass_amu) / (n_cm3 * ln_lambda);
+}
+
+/// Light shone away by electrons swerving past ions (W/m^3), hydrogen fuel.
+pub fn radiation(n: f64, t_kev: f64) f64 {
+    return 5.35e-37 * n * n * @sqrt(t_kev);
+}
+
+pub const Plant = struct {
+    // tube
+    b0: f64 = 3,
+    radius: f64 = 0.3,
+    length: f64 = 10,
+    t_kev: f64 = 10, // ions and electrons at the same heat
+    beta: f64 = 0.3, // plasma pressure / magnet pressure (illustrative)
+    // spin (from the particle run)
+    volts: f64,
+    loss_in_collision_times: f64, // how many collision times an ion lasts
+    // gas near the edge
+    gas_density: f64 = 1e16, // neutral atoms per m^3 at the plasma edge (illustrative)
+    // blanket
+    blanket_k: f64 = 0.7, // how close the blanket is to self-sustaining (1 = chain reaction)
+    // power conversion
+    steam_eff: f64 = 0.35,
+    direct_eff: f64 = 0.6, // end streams turned straight into electricity
+    driver_eff: f64 = 0.7, // wall plug to spin voltage / heating
+};
+
+pub const Report = struct {
+    density: f64,
+    volume: f64,
+    collision_time: f64,
+    confinement: f64,
+    fusion: f64,
+    helium_heat: f64,
+    radiation: f64,
+    leak_heat: f64,
+    spin_drive: f64,
+    gas_drag: f64,
+    heating_needed: f64,
+    q_plasma: f64,
+    edge_speed: f64,
+    alfven_speed: f64, // fastest a ripple can run along the field
+    sound_speed: f64,
+    gas_depth: f64, // how far gas gets in before being ionized
+    blanket_mult: f64,
+    heat_total: f64,
+    electric_gross: f64,
+    electric_recirc: f64,
+    electric_net: f64,
+    field_inside: f64, // middle field after the plasma pushes it out
+};
+
+pub fn evaluate(p: Plant) Report {
+    const m_fuel = 2.5 * amu; // average of deuterium and tritium
+    const tj = p.t_kev * 1e3 * e_charge;
+    const magnet_pressure = p.b0 * p.b0 / (2 * mu0);
+    const n = p.beta * magnet_pressure / (2 * tj); // ions = electrons = n
+    const vol = std.math.pi * p.radius * p.radius * p.length;
+
+    const tau_c = ionCollisionTime(n, p.t_kev, 2.5);
+    const tau = p.loss_in_collision_times * tau_c;
+
+    const fusion = 0.25 * n * n * dtReactivity(p.t_kev) * 17.59 * mev * vol;
+    const helium = fusion * 3.52 / 17.59;
+    const rad = radiation(n, p.t_kev) * vol;
+
+    // spin: rigid rotation omega; average of r^2 over a uniform column is a^2/2
+    const omega = 2 * p.volts / (p.b0 * p.radius * p.radius);
+    const spin_energy = m_fuel * omega * omega * 0.5 * p.radius * p.radius; // per escaping ion (angular momentum carried off)
+
+    const pairs_lost = n * vol / tau;
+    // ion carries ~2T out; electron carries ~2T plus ~3.5T falling through the wall voltage layer
+    const leak = pairs_lost * 7.5 * tj;
+    const drive_loss = pairs_lost * spin_energy;
+
+    // gas: neutral atoms get ionized within a thin skin; inside that skin fast
+    // ions swap with them and the new slow ion must be spun up again.
+    const edge_speed = omega * p.radius;
+    const neutral_speed = 2e4; // m/s, atoms coming off the wall
+    const ionize_rate = 3e-14; // m^3/s, electrons knocking electrons off atoms at keV heat
+    const swap_xsec = 3e-19; // m^2, fast ion trading places with a neutral
+    const depth = @min(p.radius, neutral_speed / (n * ionize_rate));
+    const skin_vol = 2 * std.math.pi * p.radius * p.length * depth;
+    const gas = p.gas_density * n * swap_xsec * edge_speed * skin_vol * 0.5 * m_fuel * edge_speed * edge_speed;
+
+    const losses = rad + leak;
+    const heating = @max(0, losses - helium);
+    const drive = drive_loss + gas;
+    const q = fusion / (heating + drive);
+
+    // blanket: each 14 MeV neutron causes k/(nu (1-k)) splits, nu = 2.5 neutrons per split,
+    // each split ~200 MeV; lithium capture adds ~4.8 MeV per neutron.
+    const splits = p.blanket_k / (2.5 * (1 - p.blanket_k));
+    const mult = (14.06 + splits * 200 + 4.8) / 14.06;
+    const neutron_power = fusion - helium;
+    const heat_total = neutron_power * mult + rad + helium;
+    // leaked particle stream goes to direct conversion; the rest is steam
+    const gross = p.steam_eff * heat_total + p.direct_eff * (leak + drive_loss);
+    const recirc = (heating + drive) / p.driver_eff;
+
+    const rho = n * m_fuel;
+    return .{
+        .density = n,
+        .volume = vol,
+        .collision_time = tau_c,
+        .confinement = tau,
+        .fusion = fusion,
+        .helium_heat = helium,
+        .radiation = rad,
+        .leak_heat = leak,
+        .spin_drive = drive_loss,
+        .gas_drag = gas,
+        .heating_needed = heating,
+        .q_plasma = q,
+        .edge_speed = edge_speed,
+        .alfven_speed = p.b0 * @sqrt(1 - p.beta) / @sqrt(mu0 * rho),
+        .sound_speed = @sqrt(2 * tj / m_fuel),
+        .gas_depth = depth,
+        .blanket_mult = mult,
+        .heat_total = heat_total,
+        .electric_gross = gross,
+        .electric_recirc = recirc,
+        .electric_net = gross - recirc,
+        .field_inside = p.b0 * @sqrt(1 - p.beta),
+    };
+}
+
+/// Confinement (in collision times) needed for the plant to break even on electricity.
+pub fn breakEvenConfinement(p: Plant) f64 {
+    var lo: f64 = 0.01;
+    var hi: f64 = 1e7;
+    var q = p;
+    q.loss_in_collision_times = hi;
+    if (evaluate(q).electric_net < 0) return std.math.inf(f64);
+    for (0..200) |_| {
+        const mid = @sqrt(lo * hi);
+        q.loss_in_collision_times = mid;
+        if (evaluate(q).electric_net > 0) hi = mid else lo = mid;
+    }
+    return hi;
+}
+
+test "burn rate matches the handbook value at 10 keV" {
+    // tabulated: 1.136e-22 m^3/s at 10 keV
+    try std.testing.expectApproxEqRel(1.136e-22, dtReactivity(10), 0.01);
+    // peaks near 65 keV
+    try std.testing.expect(dtReactivity(65) > dtReactivity(30));
+    try std.testing.expect(dtReactivity(65) > dtReactivity(120));
+}
+
+test "ion collision time handbook check" {
+    // deuterium-tritium, 1e20 m^-3, 10 keV: about 20 ms
+    const t = ionCollisionTime(1e20, 10, 2.5);
+    try std.testing.expect(t > 0.015 and t < 0.025);
+}
+
+test "blanket at k = 0.7 multiplies neutron energy about 14x" {
+    const r = evaluate(.{ .volts = 0, .loss_in_collision_times = 10 });
+    try std.testing.expect(r.blanket_mult > 13 and r.blanket_mult < 16);
+}

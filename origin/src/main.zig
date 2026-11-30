@@ -34,6 +34,7 @@ const kinetics = @import("reactor/kinetics.zig");
 const diffusion2d = @import("reactor/diffusion2d.zig");
 const rdesign = @import("reactor/design.zig");
 const spin = @import("reactor/spin.zig");
+const plant = @import("reactor/plant.zig");
 const heatmap_svg = @import("visualization/heatmap_svg.zig");
 const reactor_svg = @import("visualization/reactor_svg.zig");
 
@@ -44,6 +45,7 @@ test {
     _ = diffusion2d;
     _ = rdesign;
     _ = spin;
+    _ = plant;
     _ = koide;
     _ = projector;
     _ = weak;
@@ -122,6 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1537,6 +1540,9 @@ const ReactorArgs = struct {
     gap_kvmm: f64 = 10,
     rings: usize = 8,
     b_plate: f64 = 0.2,
+    beta: f64 = 0.3,
+    gas: f64 = 1e16,
+    blanket_k: f64 = 0.7,
     fuel_set: bool = false,
     open_it: bool = true,
 };
@@ -1599,6 +1605,15 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "beta")) {
+            ra.beta = try std.fmt.parseFloat(f64, v);
+            if (ra.beta <= 0 or ra.beta >= 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "gas")) {
+            ra.gas = try std.fmt.parseFloat(f64, v);
+            if (ra.gas < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "k")) {
+            ra.blanket_k = try std.fmt.parseFloat(f64, v);
+            if (ra.blanket_k < 0 or ra.blanket_k >= 0.98) return error.BadValue;
         } else if (std.mem.eql(u8, k, "fan")) {
             ra.b_plate = try std.fmt.parseFloat(f64, v);
             if (ra.b_plate <= 0) return error.BadValue;
@@ -1638,6 +1653,7 @@ fn reactorReport(io: std.Io, gpa: std.mem.Allocator, args: *std.process.Args.Ite
     if (std.mem.eql(u8, ra.sub, "kinetics")) return reactorKinetics(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "spin")) return reactorSpin(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "fan")) return reactorFan(io, gpa, ra);
+    if (std.mem.eql(u8, ra.sub, "plant")) return reactorPlant(gpa, ra);
     if (std.mem.eql(u8, ra.sub, "lattice")) return reactorLattice(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "boron")) return reactorBoron(gpa, ra);
     if (std.mem.eql(u8, ra.sub, "design")) return reactorDesign(io, gpa, ra, false);
@@ -2198,6 +2214,102 @@ fn reactorFan(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     });
     defer gpa.free(svg);
     try writeAndOpen(io, gpa, "reactor-fan.svg", svg, ra.open_it);
+}
+
+fn mw(w: f64) f64 {
+    return w / 1e6;
+}
+
+fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
+    reactorBanner("HYBRID PLANT: POWER BOOKKEEPING");
+    const b0 = if (ra.b0 == 1) 3.0 else ra.b0;
+    const tk = if (ra.tkev == 1) 10.0 else ra.tkev;
+    const pp = spin.PlateParams{ .gap_field = ra.gap_kvmm * 1e6 };
+
+    // The plasma pushes the field out of the middle; the coils at the squeeze don't change.
+    const b_in = b0 * @sqrt(1 - ra.beta);
+    const nu_sim = 2e4;
+    var sim = spin.Params{
+        .b0 = b_in,
+        .mirror = ra.mirror * b0 / b_in,
+        .length = 10,
+        .radius = 0.3,
+        .t_kev = tk,
+        .nu_hz = nu_sim,
+        .t_end = ra.run_us * 1e-6,
+        .ions = 400,
+        .fan_len = 2,
+        .b_plate = ra.b_plate,
+    };
+    const plate_rep = spin.plate(sim, pp);
+    sim.volts = plate_rep.v_arc;
+
+    std.debug.print("  step 1: particle run (plate in the fan, at its arc limit: {d:.0} kV)\n", .{sim.volts / 1e3});
+    std.debug.print("          middle field {d:.2} T after the plasma pushes it out (was {d:.1} T)\n", .{ b_in, b0 });
+    const r = try spin.run(gpa, sim);
+    defer r.deinit(gpa);
+    const tau_sim = spin.tailLossTime(r, sim.t_end);
+    const held = tau_sim * nu_sim;
+    std.debug.print("          ions last {d:.1} collision times once the first rush is over\n\n", .{held});
+
+    std.debug.print("  where the losses come from (starting distance from the centre line):\n", .{});
+    for (0..5) |b| {
+        const lo = 0.6 * 0.3 * @as(f64, @floatFromInt(b)) / 5 * 100;
+        const hi = 0.6 * 0.3 * @as(f64, @floatFromInt(b + 1)) / 5 * 100;
+        const frac = if (r.started_in_band[b] == 0) 0 else @as(f64, @floatFromInt(r.lost_in_band[b])) / @as(f64, @floatFromInt(r.started_in_band[b]));
+        var bar: [40]u8 = undefined;
+        const nbar: usize = @intFromFloat(@round(frac * 40));
+        @memset(bar[0..nbar], '#');
+        std.debug.print("    {d:>4.1}-{d:>4.1} cm  lost {d:>3.0}%  {s}\n", .{ lo, hi, 100 * frac, bar[0..nbar] });
+    }
+    std.debug.print("\n", .{});
+
+    const pl = plant.Plant{
+        .b0 = b0,
+        .t_kev = tk,
+        .beta = ra.beta,
+        .volts = sim.volts,
+        .loss_in_collision_times = held,
+        .gas_density = ra.gas,
+        .blanket_k = ra.blanket_k,
+    };
+    const rep = plant.evaluate(pl);
+
+    std.debug.print("  step 2: the plasma\n", .{});
+    std.debug.print("    density            {e:.2} ions/m^3  (pressure {d:.0}% of the magnet's)\n", .{ rep.density, ra.beta * 100 });
+    std.debug.print("    volume             {d:.2} m^3\n", .{rep.volume});
+    std.debug.print("    collision time     {d:.2} ms\n", .{rep.collision_time * 1e3});
+    std.debug.print("    ions held for      {d:.1} ms\n\n", .{rep.confinement * 1e3});
+
+    std.debug.print("  step 3: power (MW)\n", .{});
+    std.debug.print("    fusion out                 {d:>10.1}\n", .{mw(rep.fusion)});
+    std.debug.print("      stays in as helium heat  {d:>10.1}\n", .{mw(rep.helium_heat)});
+    std.debug.print("    lost to leaks              {d:>10.1}\n", .{mw(rep.leak_heat)});
+    std.debug.print("    lost to radiation          {d:>10.1}\n", .{mw(rep.radiation)});
+    std.debug.print("    outside heating needed     {d:>10.1}\n", .{mw(rep.heating_needed)});
+    std.debug.print("    spin drive (leaks)         {d:>10.1}\n", .{mw(rep.spin_drive)});
+    std.debug.print("    spin drive (gas drag)      {d:>10.1}   gas {e:.0} atoms/m^3, gets {d:.2} mm in\n", .{ mw(rep.gas_drag), ra.gas, rep.gas_depth * 1e3 });
+    std.debug.print("    Q (fusion / power put in)  {d:>10.3}\n\n", .{rep.q_plasma});
+
+    std.debug.print("  step 4: spin speed checks\n", .{});
+    std.debug.print("    edge speed         {d:.0} km/s\n", .{rep.edge_speed / 1e3});
+    std.debug.print("    vs. ripple speed   {d:.2}x  (above ~1, the spin outruns the field's ability to hold it)\n", .{rep.edge_speed / rep.alfven_speed});
+    std.debug.print("    vs. sound speed    {d:.1}x  (several x is the target for a tall hill)\n\n", .{rep.edge_speed / rep.sound_speed});
+
+    std.debug.print("  step 5: the whole plant (MW)\n", .{});
+    std.debug.print("    blanket (k = {d:.2}) multiplies neutron energy {d:.1}x\n", .{ ra.blanket_k, rep.blanket_mult });
+    std.debug.print("    total heat                 {d:>10.1}\n", .{mw(rep.heat_total)});
+    std.debug.print("    electricity made           {d:>10.1}\n", .{mw(rep.electric_gross)});
+    std.debug.print("    electricity fed back in    {d:>10.1}\n", .{mw(rep.electric_recirc)});
+    std.debug.print("    net to the grid            {d:>10.1}\n\n", .{mw(rep.electric_net)});
+
+    const need = plant.breakEvenConfinement(pl);
+    if (std.math.isInf(need)) {
+        std.debug.print("  Even perfect confinement doesn't break even with these settings (gas drag or radiation too high).\n\n", .{});
+    } else {
+        std.debug.print("  Break even needs ions held ~{d:.0} collision times; this design gets {d:.1} ({d:.0}x short).\n\n", .{ need, held, need / held });
+    }
+    std.debug.print("  Still not modelled: instabilities (only the speed checks above), the plasma's\n  own field self-consistently, tritium supply, magnet and material damage.\n\n", .{});
 }
 
 fn reactorKinetics(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {

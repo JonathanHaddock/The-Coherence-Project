@@ -79,6 +79,12 @@ trade-off: harder squeezing shrinks the plate, so the arc-limited spin hill peak
 0.2) so the plate can be wide and hold far more voltage. It runs a 10 m, 3 T tube with 10 keV deuterons three
 ways: no spin, plate at the squeeze, and plate in the fan, each spinning case at its own arc limit.
 
+`reactor plant` does the power bookkeeping for the whole hybrid. It runs the fan design, measures how many
+collision times ions last, sorts losses by distance from the centre line, then turns that into watts: fusion
+burn, helium heating, leak and electron losses, radiation, spin drive, drag from neutral gas at the edge
+(`gas=` atoms/m^3), spin speed checks, and a thorium blanket (`k=`). It reports Q, net electricity, and how
+much better confinement would need to be to break even. Many inputs are illustrative; the output says which.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a
