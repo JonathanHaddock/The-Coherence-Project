@@ -46,6 +46,11 @@ pub const Params = struct {
     // of each squeeze. plug_t is the extra field it adds at its own centre.
     // plug_t = 0 means no ring.
     plug_t: f64 = 0,
+    // Row of bumps: after the main squeeze, `cells` short pockets, each cell_len
+    // long, where the field dips to cell_dip x the squeeze peak and rises back.
+    cells: usize = 0,
+    cell_len: f64 = 1.0,
+    cell_dip: f64 = 0.5,
     ring_r: f64 = 0.04, // loop radius, m
     ring_w: f64 = 0.01, // housing thickness around the wire (radius of the tube), m
 };
@@ -89,28 +94,49 @@ const Fields = struct {
     p: Params,
     k: f64, // pi / L
 
+    fn cellsEnd(f: Fields) f64 {
+        return 0.5 * f.p.length + @as(f64, @floatFromInt(f.p.cells)) * f.p.cell_len;
+    }
     fn bz(f: Fields, z: f64) f64 {
         const half = 0.5 * f.p.length;
         const az = @abs(z);
-        if (az <= half or f.p.fan_len <= 0) {
+        const peak = f.p.b0 * f.p.mirror;
+        if (az <= half) {
             const s = @sin(f.k * z);
             return f.p.b0 * (1 + (f.p.mirror - 1) * s * s);
         }
-        const peak = f.p.b0 * f.p.mirror;
-        const u = @min(1.0, (az - half) / f.p.fan_len);
+        const ce = f.cellsEnd();
+        if (az < ce) {
+            const s = @sin(std.math.pi * (az - half) / f.p.cell_len);
+            return peak * (1 - (1 - f.p.cell_dip) * s * s);
+        }
+        if (f.p.fan_len <= 0) {
+            const s = @sin(f.k * z);
+            return f.p.b0 * (1 + (f.p.mirror - 1) * s * s);
+        }
+        const u = @min(1.0, (az - ce) / f.p.fan_len);
         const c = @cos(0.5 * std.math.pi * u);
         return f.p.b_plate + (peak - f.p.b_plate) * c * c;
     }
     fn dbz(f: Fields, z: f64) f64 {
         const half = 0.5 * f.p.length;
         const az = @abs(z);
-        if (az <= half or f.p.fan_len <= 0) {
+        const peak = f.p.b0 * f.p.mirror;
+        if (az <= half) {
             return f.p.b0 * (f.p.mirror - 1) * f.k * @sin(2 * f.k * z);
         }
-        if (az >= half + f.p.fan_len) return 0;
-        const peak = f.p.b0 * f.p.mirror;
-        const u = (az - half) / f.p.fan_len;
-        const d = -(peak - f.p.b_plate) * (0.5 * std.math.pi / f.p.fan_len) * @sin(std.math.pi * u);
+        const ce = f.cellsEnd();
+        var d: f64 = 0;
+        if (az < ce) {
+            const kk = std.math.pi / f.p.cell_len;
+            d = -peak * (1 - f.p.cell_dip) * kk * @sin(2 * kk * (az - half));
+        } else if (f.p.fan_len <= 0) {
+            return f.p.b0 * (f.p.mirror - 1) * f.k * @sin(2 * f.k * z);
+        } else {
+            if (az >= ce + f.p.fan_len) return 0;
+            const u = (az - ce) / f.p.fan_len;
+            d = -(peak - f.p.b_plate) * (0.5 * std.math.pi / f.p.fan_len) * @sin(std.math.pi * u);
+        }
         return if (z < 0) -d else d;
     }
     fn eval(f: Fields, x: V3, e: *V3, b: *V3) void {
@@ -286,7 +312,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     const kick_ang = @sqrt(2 * p.nu_hz * dt * @as(f64, @floatFromInt(kick_every)));
     const vth = @sqrt(p.t_kev * 1e3 * e_charge / deuteron_mass);
     const half = 0.5 * p.length;
-    const plate_z = half + p.fan_len;
+    const plate_z = half + @as(f64, @floatFromInt(p.cells)) * p.cell_len + p.fan_len;
 
     const t_out = try gpa.alloc(f64, p.samples + 1);
     errdefer gpa.free(t_out);
@@ -533,4 +559,14 @@ test "general E matches the old slender-tube formula with no ring" {
     const r2 = x[0] * x[0] + x[1] * x[1];
     try std.testing.expectApproxEqRel(-2 * c * f.bz(x[2]) * x[0], e[0], 1e-12);
     try std.testing.expectApproxEqRel(-c * r2 * f.dbz(x[2]), e[2], 1e-12);
+}
+
+test "cells: field dips between peaks and returns to the squeeze peak" {
+    const p = Params{ .b0 = 3, .mirror = 5, .length = 10, .cells = 3, .cell_len = 1, .cell_dip = 0.5, .fan_len = 2 };
+    const f = Fields{ .p = p, .k = std.math.pi / p.length };
+    try std.testing.expectApproxEqRel(15.0, f.bz(5.0), 1e-9);
+    try std.testing.expectApproxEqRel(7.5, f.bz(5.5), 1e-9);
+    try std.testing.expectApproxEqRel(15.0, f.bz(6.0), 1e-9);
+    try std.testing.expectApproxEqRel(15.0, f.bz(8.0), 1e-9);
+    try std.testing.expectApproxEqRel(0.2, f.bz(10.0), 1e-9);
 }

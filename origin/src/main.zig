@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1545,6 +1545,10 @@ const ReactorArgs = struct {
     blanket_k: f64 = 0.7,
     plug_t: f64 = 0,
     ring_cm: f64 = 4,
+    cells: usize = 0,
+    cell_len: f64 = 1,
+    cell_dip: f64 = 0.5,
+    nu_sim_khz: f64 = 20,
     fuel_set: bool = false,
     open_it: bool = true,
 };
@@ -1607,6 +1611,18 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "cells")) {
+            ra.cells = try std.fmt.parseInt(usize, v, 10);
+            if (ra.cells > 20) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "cell")) {
+            ra.cell_len = try std.fmt.parseFloat(f64, v);
+            if (ra.cell_len < 0.1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "dip")) {
+            ra.cell_dip = try std.fmt.parseFloat(f64, v);
+            if (ra.cell_dip <= 0 or ra.cell_dip > 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "simnu")) {
+            ra.nu_sim_khz = try std.fmt.parseFloat(f64, v);
+            if (ra.nu_sim_khz <= 0) return error.BadValue;
         } else if (std.mem.eql(u8, k, "plug")) {
             ra.plug_t = try std.fmt.parseFloat(f64, v);
             if (ra.plug_t < 0) return error.BadValue;
@@ -2236,7 +2252,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
 
     // The plasma pushes the field out of the middle; the coils at the squeeze don't change.
     const b_in = b0 * @sqrt(1 - ra.beta);
-    const nu_sim = 2e4;
+    const nu_sim = ra.nu_sim_khz * 1e3;
     var sim = spin.Params{
         .b0 = b_in,
         .mirror = ra.mirror * b0 / b_in,
@@ -2250,6 +2266,9 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .b_plate = ra.b_plate,
         .plug_t = ra.plug_t,
         .ring_r = ra.ring_cm / 100,
+        .cells = ra.cells,
+        .cell_len = ra.cell_len,
+        .cell_dip = ra.cell_dip,
     };
     const plate_rep = spin.plate(sim, pp);
     sim.volts = plate_rep.v_arc;
@@ -2263,6 +2282,11 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     if (ra.plug_t > 0) {
         std.debug.print("          ring blocker in each squeeze: {d:.0} cm loop adding {d:.0} T at its centre\n", .{ ra.ring_cm, ra.plug_t });
         std.debug.print("          ions that hit a ring housing: {d} of {d}\n", .{ r.lost_ring, sim.ions });
+    }
+    if (ra.cells > 0) {
+        const vth = @sqrt(tk * 1e3 * plant.e_charge / (2 * plant.amu));
+        std.debug.print("          row of bumps: {d} pockets, {d:.1} m each, field dips to {d:.0}% of the squeeze\n", .{ ra.cells, ra.cell_len, 100 * ra.cell_dip });
+        std.debug.print("          distance an ion flies between collisions: {d:.1} m here (sim)\n", .{vth / nu_sim});
     }
     std.debug.print("          ions last {d:.1} collision times once the first rush is over\n\n", .{held});
 
@@ -2293,7 +2317,9 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     std.debug.print("    density            {e:.2} ions/m^3  (pressure {d:.0}% of the magnet's)\n", .{ rep.density, ra.beta * 100 });
     std.debug.print("    volume             {d:.2} m^3\n", .{rep.volume});
     std.debug.print("    collision time     {d:.2} ms\n", .{rep.collision_time * 1e3});
-    std.debug.print("    ions held for      {d:.1} ms\n\n", .{rep.confinement * 1e3});
+    std.debug.print("    ions held for      {d:.1} ms\n", .{rep.confinement * 1e3});
+    const vth_real = @sqrt(tk * 1e3 * plant.e_charge / (2.5 * plant.amu));
+    std.debug.print("    distance an ion flies between collisions (real): {d:.0} m\n\n", .{vth_real * rep.collision_time});
 
     std.debug.print("  step 3: power (MW)\n", .{});
     std.debug.print("    fusion out                 {d:>10.1}\n", .{mw(rep.fusion)});

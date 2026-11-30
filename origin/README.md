@@ -89,6 +89,10 @@ much better confinement would need to be to break even. Many inputs are illustra
 each squeeze, adding `plug=` tesla at its centre. It targets the centre-line leak without squeezing the whole
 tube harder. The field is the exact field of a current loop; ions that hit the ring's housing are counted.
 
+`cells=` puts a row of bumps after the main squeeze: short pockets (`cell=` m long) where the field dips to
+`dip=` times the squeeze peak. `simnu=` (kHz) sets the sped-up collision rate used in the particle run; lower it
+to check whether a result holds as collisions get closer to the real, much rarer rate.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a
