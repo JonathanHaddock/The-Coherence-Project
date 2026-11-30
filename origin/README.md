@@ -70,6 +70,11 @@ It follows 600 deuterons with a deterministic collision scrambler and compares f
 full `kv=`), printing how many ions are still held and the height of the spin "hill" they must climb to escape.
 Ions don't act on the field or on each other, and the instabilities that cap real spin speed are not modelled.
 
+It then checks the end plate: concentric rings that carry the voltage to the plasma. It reports each gap's field
+and the voltage where the outer gap arcs (`gap=` kV/mm, `rings=`), plus the soft limit where spinning plasma
+sweeping through gas near the plate starts spending its energy ionizing that gas. A squeeze scan shows the
+trade-off: harder squeezing shrinks the plate, so the arc-limited spin hill peaks at a squeeze of 2.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

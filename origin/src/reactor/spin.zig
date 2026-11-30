@@ -248,3 +248,96 @@ test "spin barrier grows with voltage squared" {
     const b = spinBarrierKev(.{ .volts = 100e3 }, 0.1);
     try std.testing.expectApproxEqRel(4.0, b / a, 1e-9);
 }
+
+// ------------------------------------------------------------ end plates
+//
+// The voltage reaches the plasma through the end plates: concentric metal rings
+// separated by insulating gaps. Each field line ends on one ring, and the
+// ring holds that field line's voltage. Two things limit how much voltage the
+// plate can carry:
+//
+// 1. Gap arcing. Neighbouring rings sit at different voltages. If the field
+//    across the gap between them is too strong, it arcs. Because the voltage
+//    goes as radius squared, the outermost gap takes the most. Ring pitch is
+//    r_end / N and the gap is a fixed fraction of the pitch, so the worst gap
+//    field is 2V / (gap_frac * r_end), whatever N is. More rings don't help;
+//    only a wider plate does. And the plate radius is r_end = a / sqrt(squeeze),
+//    so squeezing the ends harder shrinks the plate and lowers the voltage it
+//    can hold.
+//
+// 2. Gas ionization speed limit (soft). Near the plates there is always some
+//    neutral gas. When spinning plasma sweeps through it faster than about
+//    sqrt(2 * ionization energy / mass), the spin's energy goes into ionizing
+//    the gas instead of speeding the plasma up. The spin stalls there unless the
+//    gas is kept very thin. For deuterium that's about 36 km/s.
+
+pub const PlateParams = struct {
+    gap_field: f64 = 10e6, // V/m the insulating gaps hold before arcing (illustrative)
+    gap_frac: f64 = 0.3, // gap width as a fraction of ring pitch
+    rings: usize = 8,
+    ionize_ev: f64 = 13.6, // energy to knock the electron off a hydrogen/deuterium atom
+};
+
+pub const PlateReport = struct {
+    r_end: f64, // m, plasma radius at the plate
+    worst_gap_field: f64, // V/m at the applied voltage
+    v_arc: f64, // V, highest voltage before the outer gap arcs
+    gas_speed_limit: f64, // m/s
+    v_gas: f64, // V, voltage where plasma at the plate edge hits the gas limit
+    edge_speed_mid: f64, // m/s, plasma speed at the outer edge in the middle
+    edge_speed_plate: f64, // m/s, at the plate edge
+    hill_at_arc_kev: f64, // spin hill at r=a/2 when running at v_arc
+};
+
+pub fn plate(p: Params, pp: PlateParams) PlateReport {
+    const r_end = p.radius / @sqrt(p.mirror);
+    const v_arc = pp.gap_field * pp.gap_frac * r_end / 2;
+    const v_crit = @sqrt(2 * pp.ionize_ev * e_charge / deuteron_mass);
+    const w = spinRate(p);
+    // speed at plate edge = w * r_end = 2V/(B0 a^2) * a/sqrt(R)
+    const v_gas = v_crit * p.b0 * p.radius * @sqrt(p.mirror) / 2;
+    var at_arc = p;
+    at_arc.volts = v_arc;
+    return .{
+        .r_end = r_end,
+        .worst_gap_field = 2 * p.volts / (pp.gap_frac * r_end),
+        .v_arc = v_arc,
+        .gas_speed_limit = v_crit,
+        .v_gas = v_gas,
+        .edge_speed_mid = w * p.radius,
+        .edge_speed_plate = w * r_end,
+        .hill_at_arc_kev = spinBarrierKev(at_arc, 0.5 * p.radius),
+    };
+}
+
+/// Voltage on each ring and across each gap, outermost gap last.
+pub fn ringVolts(p: Params, pp: PlateParams, out_ring: []f64, out_gap: []f64) void {
+    const n: f64 = @floatFromInt(pp.rings);
+    for (0..pp.rings) |k| {
+        const rk = (@as(f64, @floatFromInt(k)) + 0.5) / n; // ring centre, fraction of r_end
+        out_ring[k] = p.volts * rk * rk;
+        if (k > 0) out_gap[k - 1] = out_ring[k] - out_ring[k - 1];
+    }
+}
+
+test "more rings don't raise the arc limit; a wider plate does" {
+    const a = plate(.{ .mirror = 5 }, .{ .rings = 4 });
+    const b = plate(.{ .mirror = 5 }, .{ .rings = 40 });
+    try std.testing.expectApproxEqRel(a.v_arc, b.v_arc, 1e-12);
+    const c = plate(.{ .mirror = 5, .radius = 0.4 }, .{});
+    try std.testing.expectApproxEqRel(2.0, c.v_arc / a.v_arc, 1e-12);
+}
+
+test "with the plate limiting voltage, the hill peaks at a squeeze of 2" {
+    var best_r: f64 = 0;
+    var best_h: f64 = 0;
+    var r: f64 = 1.1;
+    while (r < 10) : (r += 0.01) {
+        const h = plate(.{ .mirror = r }, .{}).hill_at_arc_kev;
+        if (h > best_h) {
+            best_h = h;
+            best_r = r;
+        }
+    }
+    try std.testing.expectApproxEqAbs(2.0, best_r, 0.02);
+}

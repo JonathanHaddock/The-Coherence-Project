@@ -120,7 +120,7 @@ fn help() void {
         \\  origin reactor design <file.json> [--no-open]
         \\  origin reactor optimize <file.json> [--no-open]
         \\  origin reactor materials
-        \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [--no-open]
+        \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin help
         \\
     , .{});
@@ -1533,6 +1533,8 @@ const ReactorArgs = struct {
     tkev: f64 = 1,
     nu_khz: f64 = 50,
     run_us: f64 = 100,
+    gap_kvmm: f64 = 10,
+    rings: usize = 8,
     fuel_set: bool = false,
     open_it: bool = true,
 };
@@ -1595,6 +1597,12 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "gap")) {
+            ra.gap_kvmm = try std.fmt.parseFloat(f64, v);
+            if (ra.gap_kvmm <= 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "rings")) {
+            ra.rings = try std.fmt.parseInt(usize, v, 10);
+            if (ra.rings < 2 or ra.rings > 64) return error.BadValue;
         } else if (std.mem.eql(u8, k, "us")) {
             ra.run_us = try std.fmt.parseFloat(f64, v);
             if (ra.run_us <= 0) return error.BadValue;
@@ -1994,7 +2002,9 @@ fn reactorSpin(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     var kept_series: [fracs.len][]f64 = undefined;
     var names: [fracs.len][]u8 = undefined;
     var t_axis: []f64 = &.{};
-    std.debug.print("  {s:>8} {s:>10} {s:>13} {s:>9} {s:>10} {s:>9}\n", .{ "kV", "spin kHz", "hill keV (r=a/2)", "kept", "out ends", "to wall" });
+    const pp = spin.PlateParams{ .gap_field = ra.gap_kvmm * 1e6, .rings = ra.rings };
+    const plate0 = spin.plate(base, pp);
+    std.debug.print("  {s:>8} {s:>10} {s:>13} {s:>9} {s:>10} {s:>9}  {s}\n", .{ "kV", "spin kHz", "hill keV (r=a/2)", "kept", "out ends", "to wall", "end plate" });
     for (fracs, 0..) |fr, k| {
         var p = base;
         p.volts = ra.kv * fr * 1e3;
@@ -2003,13 +2013,15 @@ fn reactorSpin(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         kept_series[k] = r.kept;
         if (k == 0) t_axis = try gpa.dupe(f64, r.t);
         names[k] = try std.fmt.allocPrint(gpa, "{d:.0} kV", .{p.volts / 1e3});
-        std.debug.print("  {d:>8.0} {d:>10.1} {d:>16.2} {d:>8.0}% {d:>10} {d:>9}\n", .{
+        const flag: []const u8 = if (p.volts > plate0.v_arc) "ARCS" else if (p.volts > plate0.v_gas) "past gas limit" else "ok";
+        std.debug.print("  {d:>8.0} {d:>10.1} {d:>16.2} {d:>8.0}% {d:>10} {d:>9}  {s}\n", .{
             p.volts / 1e3,
             r.omega / (2 * std.math.pi) / 1e3,
             spin.spinBarrierKev(p, 0.5 * p.radius),
             100 * r.kept[r.kept.len - 1],
             r.lost_ends,
             r.lost_wall,
+            flag,
         });
     }
     defer gpa.free(t_axis);
@@ -2018,6 +2030,75 @@ fn reactorSpin(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         gpa.free(names[k]);
     };
     std.debug.print("\n  The hill is the extra energy the spin makes an ion climb to reach an end.\n  Once it is a few times the ion temperature, the ends stop leaking.\n  Not modelled: the plasma's own instabilities, which cap how fast it can spin.\n\n", .{});
+
+    // ---- end plate
+    reactorBanner("END PLATE");
+    var full = base;
+    full.volts = ra.kv * 1e3;
+    const pr = spin.plate(full, pp);
+    std.debug.print("  plate       {d} rings over {d:.1} cm radius (field lines squeeze {d:.1}x by the end)\n", .{ pp.rings, pr.r_end * 100, base.mirror });
+    std.debug.print("  gaps        {d:.0}% of ring pitch, hold {d:.1} kV/mm before arcing (illustrative)\n\n", .{ pp.gap_frac * 100, pp.gap_field / 1e6 });
+    var ring_v: [64]f64 = undefined;
+    var gap_v: [64]f64 = undefined;
+    spin.ringVolts(full, pp, ring_v[0..pp.rings], gap_v[0..pp.rings]);
+    const gap_w = pp.gap_frac * pr.r_end / @as(f64, @floatFromInt(pp.rings));
+    std.debug.print("  at {d:.0} kV:\n  {s:>6} {s:>10} {s:>12} {s:>12}\n", .{ ra.kv, "ring", "ring kV", "gap kV", "gap kV/mm" });
+    for (0..pp.rings) |k| {
+        if (k == 0) {
+            std.debug.print("  {d:>6} {d:>10.1} {s:>12} {s:>12}\n", .{ k + 1, ring_v[k] / 1e3, "-", "-" });
+        } else {
+            const gf = gap_v[k - 1] / gap_w / 1e6;
+            std.debug.print("  {d:>6} {d:>10.1} {d:>12.1} {d:>12.2}{s}\n", .{ k + 1, ring_v[k] / 1e3, gap_v[k - 1] / 1e3, gf, if (gf > pp.gap_field / 1e6) "  ARCS" else "" });
+        }
+    }
+    std.debug.print("\n  arc limit           {d:>7.1} kV   (outer gap reaches {d:.1} kV/mm)\n", .{ pr.v_arc / 1e3, pp.gap_field / 1e6 });
+    std.debug.print("  gas speed limit     {d:>7.1} kV   (plasma at the plate edge hits {d:.0} km/s)\n", .{ pr.v_gas / 1e3, pr.gas_speed_limit / 1e3 });
+    std.debug.print("  at {d:.0} kV the plate edge moves {d:.0} km/s, {d:.1}x the gas limit\n\n", .{ ra.kv, pr.edge_speed_plate / 1e3, pr.edge_speed_plate / pr.gas_speed_limit });
+    std.debug.print("  The gas limit is soft: past it, spin energy goes into ionizing gas near the\n  plates, so it costs power rather than stopping you outright. Keeping that gas\n  thin is the way through. The arc limit is hard: past it the plate shorts.\n\n", .{});
+
+    // ---- squeeze tradeoff
+    std.debug.print("  SQUEEZE vs. PLATE  (each row run at its own arc limit)\n", .{});
+    std.debug.print("  {s:>8} {s:>12} {s:>10} {s:>14} {s:>13}\n", .{ "squeeze", "plate cm", "arc kV", "hill keV", "gas-limit kV" });
+    const n_sq: usize = 60;
+    const sq_x = try gpa.alloc(f64, n_sq);
+    defer gpa.free(sq_x);
+    const sq_h = try gpa.alloc(f64, n_sq);
+    defer gpa.free(sq_h);
+    const sq_g = try gpa.alloc(f64, n_sq);
+    defer gpa.free(sq_g);
+    for (0..n_sq) |k| {
+        var q = base;
+        q.mirror = 1.25 + 0.15 * @as(f64, @floatFromInt(k));
+        const r = spin.plate(q, pp);
+        sq_x[k] = q.mirror;
+        sq_h[k] = r.hill_at_arc_kev;
+        var qg = q;
+        qg.volts = r.v_gas;
+        sq_g[k] = spin.spinBarrierKev(qg, 0.5 * q.radius);
+    }
+    const show = [_]f64{ 1.5, 2, 3, 5, 8, 10 };
+    for (show) |m| {
+        var q = base;
+        q.mirror = m;
+        const r = spin.plate(q, pp);
+        std.debug.print("  {d:>8.1} {d:>12.1} {d:>10.1} {d:>14.2} {d:>13.1}\n", .{ m, r.r_end * 100, r.v_arc / 1e3, r.hill_at_arc_kev, r.v_gas / 1e3 });
+    }
+    std.debug.print("\n  Squeezing harder shrinks the plate, so it holds less voltage. With the plate\n  as the limit, the spin hill peaks at a squeeze of 2 and falls off after.\n  Fixes: a bigger tube, a stronger middle field (raises the gas limit, not the\n  arc limit), or better gap insulation.\n\n", .{});
+
+    const svg2 = try reactor_svg.render(gpa, .{
+        .title = "Spin hill the end plate allows, vs. how hard the ends are squeezed",
+        .subtitle = "hill at half radius; arc limit from gap insulation, gas limit from neutral gas near the plate",
+        .x_label = "end squeeze (end field / middle field)",
+        .y_label = "hill (keV)",
+        .x = sq_x,
+        .series = &.{
+            .{ .name = "at arc limit", .color = reactor_svg.blue, .y = sq_h },
+            .{ .name = "at gas limit", .color = reactor_svg.orange, .y = sq_g },
+        },
+        .y_min = 0,
+    });
+    defer gpa.free(svg2);
+    try writeAndOpen(io, gpa, "reactor-spin-plate.svg", svg2, ra.open_it);
 
     var series: [fracs.len]reactor_svg.Series = undefined;
     for (0..fracs.len) |k| series[k] = .{ .name = names[k], .color = colors[k], .y = kept_series[k] };
