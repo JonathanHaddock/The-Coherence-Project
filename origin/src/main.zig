@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1547,6 +1547,10 @@ const ReactorArgs = struct {
     ring_cm: f64 = 4,
     gate_t: f64 = 0,
     rf_kvm: f64 = 0,
+    helix_amp: f64 = 0,
+    helix_m: u32 = 1,
+    helix_lambda: f64 = 1,
+    helix_sign: f64 = 1,
     rf_res: f64 = 0.8,
     cells: usize = 0,
     cell_len: f64 = 1,
@@ -1614,6 +1618,17 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "helix")) {
+            ra.helix_amp = try std.fmt.parseFloat(f64, v);
+            if (ra.helix_amp < 0 or ra.helix_amp > 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "hm")) {
+            ra.helix_m = try std.fmt.parseInt(u32, v, 10);
+            if (ra.helix_m < 1 or ra.helix_m > 3) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "hl")) {
+            ra.helix_lambda = try std.fmt.parseFloat(f64, v);
+            if (ra.helix_lambda < 0.1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "hs")) {
+            ra.helix_sign = if ((try std.fmt.parseFloat(f64, v)) < 0) -1 else 1;
         } else if (std.mem.eql(u8, k, "rf")) {
             ra.rf_kvm = try std.fmt.parseFloat(f64, v);
             if (ra.rf_kvm < 0) return error.BadValue;
@@ -2280,6 +2295,10 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .ring_r = ra.ring_cm / 100,
         .gate_t = ra.gate_t,
         .rf_e = ra.rf_kvm * 1e3,
+        .helix_amp = ra.helix_amp,
+        .helix_m = ra.helix_m,
+        .helix_lambda = ra.helix_lambda,
+        .helix_sign = ra.helix_sign,
         .rf_res = ra.rf_res,
         .cells = ra.cells,
         .cell_len = ra.cell_len,
@@ -2297,6 +2316,12 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     if (ra.plug_t > 0) {
         std.debug.print("          ring blocker in each squeeze: {d:.0} cm loop adding {d:.0} T at its centre\n", .{ ra.ring_cm, ra.plug_t });
         std.debug.print("          ions that hit a ring housing: {d} of {d}\n", .{ r.lost_ring, sim.ions });
+    }
+    if (ra.helix_amp > 0) {
+        const omega_spin = 2 * sim.volts / (sim.b0 * sim.radius * sim.radius);
+        const pattern = omega_spin * @as(f64, @floatFromInt(ra.helix_m)) * ra.helix_lambda / (2 * std.math.pi);
+        std.debug.print("          helical squeeze: {d}-lobe corkscrew, {d:.2} m twist, ripple {d:.0}% of the pocket field, hand {d:.0}\n", .{ ra.helix_m, ra.helix_lambda, ra.helix_amp * 100, ra.helix_sign });
+        std.debug.print("          corkscrew seen by the spinning plasma moves at {d:.0} km/s (ions ~{d:.0} km/s)\n", .{ pattern / 1e3, @sqrt(tk * 1e3 * plant.e_charge / (2 * plant.amu)) / 1e3 });
     }
     var rf_power: f64 = 0;
     if (ra.rf_kvm > 0) {

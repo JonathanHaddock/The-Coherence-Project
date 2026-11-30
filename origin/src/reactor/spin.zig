@@ -62,6 +62,15 @@ pub const Params = struct {
     rf_e: f64 = 0,
     rf_res: f64 = 0.8,
     rf_zone: f64 = 1.5, // applied over the last rf_zone metres inside each squeeze
+    // Helical squeeze: inside the first pocket past each main squeeze, a
+    // corkscrew-shaped ripple in the field. The spinning plasma sees the corkscrew
+    // as moving, like a screw pump. helix_amp: ripple size as a fraction of the
+    // pocket field at the plasma edge. helix_m: how many lobes around (1 or 2).
+    // helix_sign flips the handedness (which way it pumps). Needs cells >= 1.
+    helix_amp: f64 = 0,
+    helix_m: u32 = 1,
+    helix_lambda: f64 = 1.0,
+    helix_sign: f64 = 1,
     cells: usize = 0,
     cell_len: f64 = 1.0,
     cell_dip: f64 = 0.5,
@@ -166,12 +175,13 @@ const Fields = struct {
             ringAdd(f.p, x, -half, b);
         }
         if (f.p.gate_t > 0) gateAdd(f.p, x, b);
+        if (f.p.helix_amp > 0 and f.p.cells > 0) helixAdd(f.p, x, b);
         // Voltage is constant along field lines and grows with the flux enclosed,
         // so E = -(2V / (B0 a^2)) * grad(flux). grad(flux) = (r Bz) r_hat - (r Br) z_hat.
         const c = 2 * f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
         const r_br = x[0] * b[0] + x[1] * b[1];
         e.* = .{ -c * x[0] * b[2], -c * x[1] * b[2], c * r_br };
-        if (f.p.gate_t > 0) {
+        if (f.p.gate_t > 0 or f.p.helix_amp > 0) {
             // keep voltage constant along field lines: drop any push along the field
             const bb = dot(b.*, b.*);
             const along = dot(e.*, b.*) / bb;
@@ -323,6 +333,57 @@ fn gateAdd(p: Params, x: V3, b: *V3) void {
     loopAlongX(p, x, -p.gate_d, zg, cur, b);
     loopAlongX(p, x, p.gate_d, -zg, cur, b);
     loopAlongX(p, x, -p.gate_d, -zg, cur, b);
+}
+
+
+/// Modified Bessel function of the first kind, order m (series; fine for x < 30).
+fn besselI(m: u32, x: f64) f64 {
+    var term: f64 = 1;
+    for (0..m) |j| term *= 0.5 * x / @as(f64, @floatFromInt(j + 1));
+    var sum = term;
+    const q = 0.25 * x * x;
+    var j: f64 = 1;
+    while (j < 60) : (j += 1) {
+        term *= q / (j * (j + @as(f64, @floatFromInt(m))));
+        sum += term;
+        if (term < 1e-16 * sum) break;
+    }
+    return sum;
+}
+
+/// Add the corkscrew ripple. It is the gradient of a smooth potential, so it is
+/// a real magnetic field with no sources; a gentle on/off envelope over the
+/// pocket keeps it local.
+fn helixAdd(p: Params, x: V3, b: *V3) void {
+    const half = 0.5 * p.length;
+    const az = @abs(x[2]);
+    const len = p.cell_len;
+    const sd = az - half; // distance into the pocket
+    if (sd <= 0 or sd >= len) return;
+    const k = 2 * std.math.pi / p.helix_lambda;
+    const b_pocket = p.b0 * p.mirror * p.cell_dip;
+    const r_edge = p.radius * @sqrt(p.b0 / b_pocket);
+    const m = p.helix_m;
+    const mf: f64 = @floatFromInt(m);
+    const amp = p.helix_amp * b_pocket / (k * besselI(m, k * r_edge));
+    const w = @sin(std.math.pi * sd / len);
+    const a = amp * w * w;
+    const r = @sqrt(x[0] * x[0] + x[1] * x[1]);
+    const th = std.math.atan2(x[1], x[0]);
+    const phase = mf * th - p.helix_sign * k * sd;
+    const sp = @sin(phase);
+    const cp = @cos(phase);
+    const kr = k * r;
+    const im = besselI(m, kr);
+    const dim = 0.5 * (besselI(m - 1, kr) + besselI(m + 1, kr)); // I_m'
+    const br = a * k * dim * sp;
+    const btheta = if (r > 1e-9) a * mf / r * im * cp else (if (m == 1) a * 0.5 * k * cp else 0);
+    const dchi_ds = -a * p.helix_sign * k * im * cp;
+    const ct = @cos(th);
+    const st = @sin(th);
+    b[0] += br * ct - btheta * st;
+    b[1] += br * st + btheta * ct;
+    b[2] += if (x[2] >= 0) dchi_ds else -dchi_ds;
 }
 
 /// Deterministic scrambler: same (ion, step) always gives the same number in [0,1).
@@ -672,4 +733,35 @@ test "gate pair makes gate_t sideways on the centre line" {
     gateAdd(p, .{ 0, 0, 5.3 }, &b);
     try std.testing.expectApproxEqRel(5.0, b[0], 1e-6);
     try std.testing.expectApproxEqAbs(0.0, b[1], 1e-9);
+}
+
+test "Bessel I matches known values" {
+    try std.testing.expectApproxEqRel(1.2660658778, besselI(0, 1), 1e-9);
+    try std.testing.expectApproxEqRel(0.5651591040, besselI(1, 1), 1e-9);
+    try std.testing.expectApproxEqRel(0.6889484477, besselI(2, 2), 1e-9);
+}
+
+test "helix field has no sources (divergence ~ 0 away from envelope edges)" {
+    const p = Params{ .length = 10, .cells = 1, .cell_len = 3, .cell_dip = 0.2, .helix_amp = 0.3, .mirror = 5, .b0 = 3 };
+    const h = 1e-5;
+    const x0: V3 = .{ 0.07, 0.04, 6.5 };
+    var bp: V3 = .{ 0, 0, 0 };
+    var bm: V3 = .{ 0, 0, 0 };
+    var div: f64 = 0;
+    for (0..3) |i| {
+        var xp = x0;
+        var xm = x0;
+        xp[i] += h;
+        xm[i] -= h;
+        bp = .{ 0, 0, 0 };
+        bm = .{ 0, 0, 0 };
+        helixAdd(p, xp, &bp);
+        helixAdd(p, xm, &bm);
+        div += (bp[i] - bm[i]) / (2 * h);
+    }
+    var b0v: V3 = .{ 0, 0, 0 };
+    helixAdd(p, x0, &b0v);
+    const scale_b = @sqrt(dot(b0v, b0v)) * 2 * std.math.pi / p.helix_lambda;
+    // envelope makes a small leftover; it must be well under the ripple's own gradient
+    try std.testing.expect(@abs(div) < 0.25 * scale_b);
 }

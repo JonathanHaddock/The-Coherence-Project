@@ -93,6 +93,11 @@ tube harder. The field is the exact field of a current loop; ions that hit the r
 `dip=` times the squeeze peak. `simnu=` (kHz) sets the sped-up collision rate used in the particle run; lower it
 to check whether a result holds as collisions get closer to the real, much rarer rate.
 
+`helix=` adds a helical squeeze inside the first pocket (`cells=1`): a corkscrew ripple in the field that the
+spinning plasma sees as moving, like a screw pump. `hm=` lobes, `hl=` twist length (m), `hs=` handedness.
+`gate=` (two upright loops behind each squeeze) and `rf=`/`res=` (a radio wave tuned to the ions' spiral rate)
+are also available.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a
