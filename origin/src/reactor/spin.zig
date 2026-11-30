@@ -37,6 +37,11 @@ pub const Params = struct {
     t_end: f64 = 100e-6, // seconds simulated
     ions: usize = 600,
     samples: usize = 100,
+    // Fan past the squeeze: field lines spread out over fan_len metres down to
+    // b_plate tesla before reaching the plate. fan_len = 0 puts the plate right
+    // at the squeeze.
+    fan_len: f64 = 0,
+    b_plate: f64 = 0.2,
 };
 
 pub const Result = struct {
@@ -44,6 +49,7 @@ pub const Result = struct {
     kept: []f64, // fraction still confined
     lost_ends: usize,
     lost_wall: usize,
+    passed_squeeze: usize, // ions that got past the squeeze at least once
     omega: f64, // rad/s
     pub fn deinit(self: Result, gpa: std.mem.Allocator) void {
         gpa.free(self.t);
@@ -74,11 +80,28 @@ const Fields = struct {
     k: f64, // pi / L
 
     fn bz(f: Fields, z: f64) f64 {
-        const s = @sin(f.k * z);
-        return f.p.b0 * (1 + (f.p.mirror - 1) * s * s);
+        const half = 0.5 * f.p.length;
+        const az = @abs(z);
+        if (az <= half or f.p.fan_len <= 0) {
+            const s = @sin(f.k * z);
+            return f.p.b0 * (1 + (f.p.mirror - 1) * s * s);
+        }
+        const peak = f.p.b0 * f.p.mirror;
+        const u = @min(1.0, (az - half) / f.p.fan_len);
+        const c = @cos(0.5 * std.math.pi * u);
+        return f.p.b_plate + (peak - f.p.b_plate) * c * c;
     }
     fn dbz(f: Fields, z: f64) f64 {
-        return f.p.b0 * (f.p.mirror - 1) * f.k * @sin(2 * f.k * z);
+        const half = 0.5 * f.p.length;
+        const az = @abs(z);
+        if (az <= half or f.p.fan_len <= 0) {
+            return f.p.b0 * (f.p.mirror - 1) * f.k * @sin(2 * f.k * z);
+        }
+        if (az >= half + f.p.fan_len) return 0;
+        const peak = f.p.b0 * f.p.mirror;
+        const u = (az - half) / f.p.fan_len;
+        const d = -(peak - f.p.b_plate) * (0.5 * std.math.pi / f.p.fan_len) * @sin(std.math.pi * u);
+        return if (z < 0) -d else d;
     }
     fn eval(f: Fields, x: V3, e: *V3, b: *V3) void {
         const z = x[2];
@@ -88,6 +111,11 @@ const Fields = struct {
         const c = f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
         const r2 = x[0] * x[0] + x[1] * x[1];
         e.* = .{ -2 * c * bzv * x[0], -2 * c * bzv * x[1], -c * r2 * d };
+    }
+    /// Outside the outermost field line (the one at radius a in the middle)?
+    fn outside(f: Fields, x: V3) bool {
+        const r2 = x[0] * x[0] + x[1] * x[1];
+        return r2 * f.bz(x[2]) >= f.p.radius * f.p.radius * f.p.b0;
     }
 };
 
@@ -159,6 +187,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     const kick_ang = @sqrt(2 * p.nu_hz * dt * @as(f64, @floatFromInt(kick_every)));
     const vth = @sqrt(p.t_kev * 1e3 * e_charge / deuteron_mass);
     const half = 0.5 * p.length;
+    const plate_z = half + p.fan_len;
 
     const t_out = try gpa.alloc(f64, p.samples + 1);
     errdefer gpa.free(t_out);
@@ -170,6 +199,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
 
     var lost_ends: usize = 0;
     var lost_wall: usize = 0;
+    var passed: usize = 0;
 
     for (0..p.ions) |i| {
         // start in the middle slice, spread evenly over the inner 60% of the radius
@@ -188,6 +218,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
         v = add(v, drift);
 
         var alive = true;
+        var got_past = false;
         var s: usize = 0;
         var next_sample: usize = 0;
         while (s <= steps) : (s += 1) {
@@ -213,10 +244,14 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
                 v = add(nudge(sub(v, u), kick_ang, scramble(i, s)), u);
             }
 
-            if (@abs(x[2]) >= half) {
+            if (!got_past and @abs(x[2]) > half) {
+                got_past = true;
+                passed += 1;
+            }
+            if (@abs(x[2]) >= plate_z) {
                 alive = false;
                 lost_ends += 1;
-            } else if (x[0] * x[0] + x[1] * x[1] >= p.radius * p.radius) {
+            } else if (f.outside(x)) {
                 alive = false;
                 lost_wall += 1;
             }
@@ -231,7 +266,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
         t_out[k] = p.t_end * 1e6 * @as(f64, @floatFromInt(k)) / @as(f64, @floatFromInt(p.samples));
         kept[k] = @as(f64, @floatFromInt(alive_at[k])) / n;
     }
-    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .omega = spinRate(p) };
+    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .passed_squeeze = passed, .omega = spinRate(p) };
 }
 
 test "no spin, no collisions: losses only from the initial escape cone" {
@@ -290,12 +325,12 @@ pub const PlateReport = struct {
 };
 
 pub fn plate(p: Params, pp: PlateParams) PlateReport {
-    const r_end = p.radius / @sqrt(p.mirror);
+    const r_end = if (p.fan_len > 0) p.radius * @sqrt(p.b0 / p.b_plate) else p.radius / @sqrt(p.mirror);
     const v_arc = pp.gap_field * pp.gap_frac * r_end / 2;
     const v_crit = @sqrt(2 * pp.ionize_ev * e_charge / deuteron_mass);
     const w = spinRate(p);
     // speed at plate edge = w * r_end = 2V/(B0 a^2) * a/sqrt(R)
-    const v_gas = v_crit * p.b0 * p.radius * @sqrt(p.mirror) / 2;
+    const v_gas = v_crit * p.b0 * p.radius * p.radius / (2 * r_end);
     var at_arc = p;
     at_arc.volts = v_arc;
     return .{
@@ -340,4 +375,19 @@ test "with the plate limiting voltage, the hill peaks at a squeeze of 2" {
         }
     }
     try std.testing.expectApproxEqAbs(2.0, best_r, 0.02);
+}
+
+test "fan: field falls smoothly from the squeeze to the plate" {
+    const p = Params{ .b0 = 3, .mirror = 5, .fan_len = 1, .b_plate = 0.2 };
+    const f = Fields{ .p = p, .k = std.math.pi / p.length };
+    try std.testing.expectApproxEqRel(15.0, f.bz(1.0), 1e-9);
+    try std.testing.expectApproxEqRel(0.2, f.bz(2.0), 1e-9);
+    try std.testing.expect(f.bz(1.5) < 15 and f.bz(1.5) > 0.2);
+    try std.testing.expectApproxEqAbs(0.0, f.dbz(1.0), 1e-9);
+}
+
+test "fan plate holds far more voltage than a plate at the squeeze" {
+    const a = plate(.{ .b0 = 3, .mirror = 5, .radius = 0.3 }, .{});
+    const b = plate(.{ .b0 = 3, .mirror = 5, .radius = 0.3, .fan_len = 1, .b_plate = 0.2 }, .{});
+    try std.testing.expect(b.v_arc / a.v_arc > 8);
 }

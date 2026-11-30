@@ -75,6 +75,10 @@ and the voltage where the outer gap arcs (`gap=` kV/mm, `rings=`), plus the soft
 sweeping through gas near the plate starts spending its energy ionizing that gas. A squeeze scan shows the
 trade-off: harder squeezing shrinks the plate, so the arc-limited spin hill peaks at a squeeze of 2.
 
+`reactor fan` tests the way out: past the squeeze, field lines fan out to a weak field (`fan=` tesla, default
+0.2) so the plate can be wide and hold far more voltage. It runs a 10 m, 3 T tube with 10 keV deuterons three
+ways: no spin, plate at the squeeze, and plate in the fan, each spinning case at its own arc limit.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

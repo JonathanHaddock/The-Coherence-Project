@@ -121,6 +121,7 @@ fn help() void {
         \\  origin reactor optimize <file.json> [--no-open]
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
+        \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
         \\  origin help
         \\
     , .{});
@@ -1535,6 +1536,7 @@ const ReactorArgs = struct {
     run_us: f64 = 100,
     gap_kvmm: f64 = 10,
     rings: usize = 8,
+    b_plate: f64 = 0.2,
     fuel_set: bool = false,
     open_it: bool = true,
 };
@@ -1597,6 +1599,9 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "fan")) {
+            ra.b_plate = try std.fmt.parseFloat(f64, v);
+            if (ra.b_plate <= 0) return error.BadValue;
         } else if (std.mem.eql(u8, k, "gap")) {
             ra.gap_kvmm = try std.fmt.parseFloat(f64, v);
             if (ra.gap_kvmm <= 0) return error.BadValue;
@@ -1632,6 +1637,7 @@ fn reactorReport(io: std.Io, gpa: std.mem.Allocator, args: *std.process.Args.Ite
     }
     if (std.mem.eql(u8, ra.sub, "kinetics")) return reactorKinetics(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "spin")) return reactorSpin(io, gpa, ra);
+    if (std.mem.eql(u8, ra.sub, "fan")) return reactorFan(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "lattice")) return reactorLattice(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "boron")) return reactorBoron(gpa, ra);
     if (std.mem.eql(u8, ra.sub, "design")) return reactorDesign(io, gpa, ra, false);
@@ -2115,6 +2121,83 @@ fn reactorSpin(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     });
     defer gpa.free(svg);
     try writeAndOpen(io, gpa, "reactor-spin.svg", svg, ra.open_it);
+}
+
+fn reactorFan(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
+    reactorBanner("FANNED-OUT END PLATES");
+    // When the user leaves the spin defaults alone, use the power-plant-scale tube.
+    const b0 = if (ra.b0 == 1) 3.0 else ra.b0;
+    const tk = if (ra.tkev == 1) 10.0 else ra.tkev;
+    const nu = if (ra.nu_khz == 50) 20.0 else ra.nu_khz;
+    const base = spin.Params{
+        .b0 = b0,
+        .mirror = ra.mirror,
+        .length = 10,
+        .radius = 0.3,
+        .t_kev = tk,
+        .nu_hz = nu * 1e3,
+        .t_end = ra.run_us * 1e-6,
+        .ions = 400,
+    };
+    const pp = spin.PlateParams{ .gap_field = ra.gap_kvmm * 1e6 };
+    std.debug.print("  tube        {d:.0} m long, {d:.2} m plasma radius\n", .{ base.length, base.radius });
+    std.debug.print("  field       {d:.1} T middle, {d:.1} T at the squeeze, fan down to {d:.2} T over 2 m\n", .{ base.b0, base.b0 * base.mirror, ra.b_plate });
+    std.debug.print("  ions        {d} deuterons at {d:.1} keV, collisions {d:.0} kHz, {d:.0} us run\n", .{ base.ions, base.t_kev, nu, ra.run_us });
+    std.debug.print("  gaps        hold {d:.1} kV/mm before arcing (illustrative)\n\n", .{pp.gap_field / 1e6});
+
+    var throat = base;
+    const throat_rep = spin.plate(throat, pp);
+    throat.volts = throat_rep.v_arc;
+    var fan = base;
+    fan.fan_len = 2;
+    fan.b_plate = ra.b_plate;
+    const fan_rep = spin.plate(fan, pp);
+    fan.volts = fan_rep.v_arc;
+    var still = fan;
+    still.volts = 0;
+
+    const cases = [_]spin.Params{ still, throat, fan };
+    const reps = [_]spin.PlateReport{ fan_rep, throat_rep, fan_rep };
+    const labels = [_][]const u8{ "no spin", "plate at squeeze", "plate in the fan" };
+    const colors = [_][]const u8{ "#8a8983", reactor_svg.orange, reactor_svg.blue };
+    var kept: [3][]f64 = undefined;
+    var t_axis: []f64 = &.{};
+    std.debug.print("  {s:<18} {s:>9} {s:>9} {s:>9} {s:>7} {s:>10} {s:>9}\n", .{ "", "plate cm", "kV", "hill keV", "kept", "got past", "edge/gas" });
+    for (cases, 0..) |c, k| {
+        const r = try spin.run(gpa, c);
+        defer gpa.free(r.t);
+        kept[k] = r.kept;
+        if (k == 0) t_axis = try gpa.dupe(f64, r.t);
+        const edge = r.omega * reps[k].r_end;
+        std.debug.print("  {s:<18} {d:>9.0} {d:>9.0} {d:>9.1} {d:>6.0}% {d:>9.0}% {d:>8.0}x\n", .{
+            labels[k],
+            reps[k].r_end * 100,
+            c.volts / 1e3,
+            spin.spinBarrierKev(c, 0.5 * c.radius),
+            100 * r.kept[r.kept.len - 1],
+            100 * @as(f64, @floatFromInt(r.passed_squeeze)) / @as(f64, @floatFromInt(c.ions)),
+            edge / reps[k].gas_speed_limit,
+        });
+    }
+    defer gpa.free(t_axis);
+    defer for (kept) |kk| gpa.free(kk);
+    std.debug.print("\n  Each spinning case runs at the highest voltage its plate holds.\n  hill: energy the spin makes an ion climb to reach the squeeze (at half radius).\n  got past: share of ions that crossed the squeeze at least once.\n  edge/gas: plate-edge speed over the gas ionization limit (soft limit).\n  Not modelled: plasma instabilities, electrons, the ions' effect on the field.\n\n", .{});
+
+    var series: [3]reactor_svg.Series = undefined;
+    for (0..3) |k| series[k] = .{ .name = labels[k], .color = colors[k], .y = kept[k] };
+    const subtitle = try std.fmt.allocPrint(gpa, "{d:.0} m tube, {d:.1} T middle, squeeze x{d:.0}, fan to {d:.2} T, {d:.0} keV deuterons", .{ base.length, base.b0, base.mirror, ra.b_plate, base.t_kev });
+    defer gpa.free(subtitle);
+    const svg = try reactor_svg.render(gpa, .{
+        .title = "Ions still held: plate at the squeeze vs. plate out in the fan",
+        .subtitle = subtitle,
+        .x_label = "time (microseconds)",
+        .y_label = "fraction kept",
+        .x = t_axis,
+        .series = &series,
+        .y_min = 0,
+    });
+    defer gpa.free(svg);
+    try writeAndOpen(io, gpa, "reactor-fan.svg", svg, ra.open_it);
 }
 
 fn reactorKinetics(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
