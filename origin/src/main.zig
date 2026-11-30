@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1545,6 +1545,9 @@ const ReactorArgs = struct {
     blanket_k: f64 = 0.7,
     plug_t: f64 = 0,
     ring_cm: f64 = 4,
+    gate_t: f64 = 0,
+    rf_kvm: f64 = 0,
+    rf_res: f64 = 0.8,
     cells: usize = 0,
     cell_len: f64 = 1,
     cell_dip: f64 = 0.5,
@@ -1611,6 +1614,15 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "rf")) {
+            ra.rf_kvm = try std.fmt.parseFloat(f64, v);
+            if (ra.rf_kvm < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "res")) {
+            ra.rf_res = try std.fmt.parseFloat(f64, v);
+            if (ra.rf_res <= 0.2 or ra.rf_res >= 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "gate")) {
+            ra.gate_t = try std.fmt.parseFloat(f64, v);
+            if (ra.gate_t < 0) return error.BadValue;
         } else if (std.mem.eql(u8, k, "cells")) {
             ra.cells = try std.fmt.parseInt(usize, v, 10);
             if (ra.cells > 20) return error.BadValue;
@@ -2266,6 +2278,9 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .b_plate = ra.b_plate,
         .plug_t = ra.plug_t,
         .ring_r = ra.ring_cm / 100,
+        .gate_t = ra.gate_t,
+        .rf_e = ra.rf_kvm * 1e3,
+        .rf_res = ra.rf_res,
         .cells = ra.cells,
         .cell_len = ra.cell_len,
         .cell_dip = ra.cell_dip,
@@ -2282,6 +2297,20 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     if (ra.plug_t > 0) {
         std.debug.print("          ring blocker in each squeeze: {d:.0} cm loop adding {d:.0} T at its centre\n", .{ ra.ring_cm, ra.plug_t });
         std.debug.print("          ions that hit a ring housing: {d} of {d}\n", .{ r.lost_ring, sim.ions });
+    }
+    var rf_power: f64 = 0;
+    if (ra.rf_kvm > 0) {
+        // energy per simulated ion per second, times all the real ions
+        const per_ion = r.rf_work / (@as(f64, @floatFromInt(sim.ions)) * sim.t_end);
+        const tj = tk * 1e3 * plant.e_charge;
+        const n_real = ra.beta * b0 * b0 / (2 * plant.mu0) / (2 * tj);
+        rf_power = per_ion * n_real * std.math.pi * 0.09 * 10;
+        std.debug.print("          radio wave {d:.0} kV/m at {d:.1} MHz, tuned to {d:.1} T just inside each squeeze\n", .{ ra.rf_kvm, r.rf_omega / (2 * std.math.pi) / 1e6, ra.rf_res * b0 * ra.mirror });
+        std.debug.print("          power it puts into the plasma: {d:.1} MW (tuned to deuterium only)\n", .{rf_power / 1e6});
+    }
+    if (ra.gate_t > 0) {
+        std.debug.print("          field gate {d:.1} m behind each squeeze: {d:.0} T sideways across the centre line\n", .{ sim.gate_z, ra.gate_t });
+        std.debug.print("          ions that hit a gate loop: {d} of {d}\n", .{ r.lost_ring, sim.ions });
     }
     if (ra.cells > 0) {
         const vth = @sqrt(tk * 1e3 * plant.e_charge / (2 * plant.amu));
@@ -2309,6 +2338,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .volts = sim.volts,
         .loss_in_collision_times = held,
         .gas_density = ra.gas,
+        .rf_power = rf_power,
         .blanket_k = ra.blanket_k,
     };
     const rep = plant.evaluate(pl);

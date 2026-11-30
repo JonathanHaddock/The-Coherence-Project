@@ -48,6 +48,20 @@ pub const Params = struct {
     plug_t: f64 = 0,
     // Row of bumps: after the main squeeze, `cells` short pockets, each cell_len
     // long, where the field dips to cell_dip x the squeeze peak and rises back.
+    // Field gate: two upright loops just behind each squeeze, one on each side of
+    // the passage, making a sideways field across the centre line. gate_t is that
+    // sideways field on the centre line. Loops sit at +/- gate_d (centre offset),
+    // radius gate_r, gate_z metres past the squeeze. No wire in the passage.
+    gate_t: f64 = 0,
+    gate_d: f64 = 0.18,
+    gate_r: f64 = 0.10,
+    gate_z: f64 = 0.3,
+    // Radio wave tuned to the ions' spiral rate where the field is rf_res x the
+    // squeeze peak, just inside each squeeze. rf_e is the wave's electric field
+    // (V/m), rotating the same way the ions spiral. Tuned to deuterium.
+    rf_e: f64 = 0,
+    rf_res: f64 = 0.8,
+    rf_zone: f64 = 1.5, // applied over the last rf_zone metres inside each squeeze
     cells: usize = 0,
     cell_len: f64 = 1.0,
     cell_dip: f64 = 0.5,
@@ -62,6 +76,8 @@ pub const Result = struct {
     lost_wall: usize,
     passed_squeeze: usize, // ions that got past the squeeze at least once
     lost_ring: usize, // ions that hit a ring housing
+    rf_work: f64, // joules the radio wave put into all simulated ions together
+    rf_omega: f64, // rad/s
     // losses sorted by where each ion started: 5 bands from the centre line out
     started_in_band: [5]usize,
     lost_in_band: [5]usize,
@@ -149,11 +165,18 @@ const Fields = struct {
             ringAdd(f.p, x, half, b);
             ringAdd(f.p, x, -half, b);
         }
+        if (f.p.gate_t > 0) gateAdd(f.p, x, b);
         // Voltage is constant along field lines and grows with the flux enclosed,
         // so E = -(2V / (B0 a^2)) * grad(flux). grad(flux) = (r Bz) r_hat - (r Br) z_hat.
         const c = 2 * f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
         const r_br = x[0] * b[0] + x[1] * b[1];
         e.* = .{ -c * x[0] * b[2], -c * x[1] * b[2], c * r_br };
+        if (f.p.gate_t > 0) {
+            // keep voltage constant along field lines: drop any push along the field
+            const bb = dot(b.*, b.*);
+            const along = dot(e.*, b.*) / bb;
+            e.* = sub(e.*, scale(b.*, along));
+        }
     }
     fn flux(f: Fields, x: V3) f64 {
         const r2 = x[0] * x[0] + x[1] * x[1];
@@ -163,6 +186,24 @@ const Fields = struct {
             psi += ringFlux(f.p, x, half) + ringFlux(f.p, x, -half);
         }
         return psi;
+    }
+    fn hitsGate(f: Fields, x: V3) bool {
+        if (f.p.gate_t <= 0) return false;
+        const zg = 0.5 * f.p.length + f.p.gate_z;
+        const w2 = f.p.ring_w * f.p.ring_w;
+        const sides = [_]f64{ 1, -1 };
+        const ends = [_]f64{ 1, -1 };
+        for (ends) |se| {
+            const dz = x[2] - se * zg;
+            if (@abs(dz) > f.p.gate_r + f.p.ring_w) continue;
+            for (sides) |sx| {
+                const dx = x[0] - sx * f.p.gate_d;
+                const rho = @sqrt(x[1] * x[1] + dz * dz);
+                const dr = rho - f.p.gate_r;
+                if (dr * dr + dx * dx < w2) return true;
+            }
+        }
+        return false;
     }
     fn hitsRing(f: Fields, x: V3) bool {
         if (f.p.plug_t <= 0) return false;
@@ -244,6 +285,46 @@ fn ringFlux(p: Params, x: V3, z0: f64) f64 {
     return rho * a_phi;
 }
 
+
+/// Current in each gate loop so the pair makes gate_t sideways on the centre line.
+fn gateCurrent(p: Params) f64 {
+    const r = p.gate_r;
+    const d = p.gate_d;
+    const per_amp = 4e-7 * std.math.pi * r * r / (2 * std.math.pow(f64, r * r + d * d, 1.5));
+    return p.gate_t / (2 * per_amp);
+}
+
+/// One loop whose own axis points along x, centred at (xc, 0, zc).
+fn loopAlongX(p: Params, x: V3, xc: f64, zc: f64, current: f64, b: *V3) void {
+    const ax = x[0] - xc; // along the loop's axis
+    const dy = x[1];
+    const dz = x[2] - zc;
+    if (@abs(dz) > 1.0) return;
+    const rho = @sqrt(dy * dy + dz * dz);
+    const r0 = p.gate_r;
+    const mu_i = 4e-7 * std.math.pi * current;
+    const q = (r0 + rho) * (r0 + rho) + ax * ax;
+    const g = (r0 - rho) * (r0 - rho) + ax * ax;
+    const m = 4 * r0 * rho / q;
+    const ke = ellipticKE(m);
+    const pre = mu_i / (2 * std.math.pi * @sqrt(q));
+    b[0] += pre * (ke[0] + (r0 * r0 - rho * rho - ax * ax) / g * ke[1]);
+    if (rho > 1e-9) {
+        const br = pre * ax / rho * (-ke[0] + (r0 * r0 + rho * rho + ax * ax) / g * ke[1]);
+        b[1] += br * dy / rho;
+        b[2] += br * dz / rho;
+    }
+}
+
+fn gateAdd(p: Params, x: V3, b: *V3) void {
+    const zg = 0.5 * p.length + p.gate_z;
+    const cur = gateCurrent(p);
+    loopAlongX(p, x, p.gate_d, zg, cur, b);
+    loopAlongX(p, x, -p.gate_d, zg, cur, b);
+    loopAlongX(p, x, p.gate_d, -zg, cur, b);
+    loopAlongX(p, x, -p.gate_d, -zg, cur, b);
+}
+
 /// Deterministic scrambler: same (ion, step) always gives the same number in [0,1).
 fn scramble(a: u64, b: u64) f64 {
     var z: u64 = a *% 0x9E3779B97F4A7C15 +% b *% 0xD1B54A32D192ED03 +% 0x632BE59BD9B4E019;
@@ -305,7 +386,7 @@ pub fn spinBarrierKev(p: Params, r_mid: f64) f64 {
 pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     const f = Fields{ .p = p, .k = std.math.pi / p.length };
     const qm = e_charge / deuteron_mass;
-    const omega_max = qm * (p.b0 * p.mirror + 2.5 * p.plug_t);
+    const omega_max = qm * (p.b0 * p.mirror + 2.5 * p.plug_t + 3 * p.gate_t);
     const dt = 0.08 / omega_max;
     const steps: usize = @intFromFloat(@ceil(p.t_end / dt));
     const kick_every: usize = 40;
@@ -326,6 +407,8 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     var lost_wall: usize = 0;
     var passed: usize = 0;
     var lost_ring: usize = 0;
+    var rf_work: f64 = 0;
+    const rf_omega = qm * p.rf_res * p.b0 * p.mirror;
     var started_in_band = [5]usize{ 0, 0, 0, 0, 0 };
     var lost_in_band = [5]usize{ 0, 0, 0, 0, 0 };
 
@@ -358,12 +441,24 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
 
             // standard magnetic push step: half electric kick, magnetic turn, half electric kick
             f.eval(x, &e, &b);
+            var erf: V3 = .{ 0, 0, 0 };
+            if (p.rf_e > 0) {
+                const az = @abs(x[2]);
+                if (az < half and az > half - p.rf_zone) {
+                    const tt = @as(f64, @floatFromInt(s)) * dt + 0.5 * dt;
+                    // positive ions spiral clockwise seen from +z; the wave turns with them
+                    erf = .{ p.rf_e * @cos(rf_omega * tt), -p.rf_e * @sin(rf_omega * tt), 0 };
+                    e = add(e, erf);
+                }
+            }
+            const v_before = v;
             const h = 0.5 * qm * dt;
             const vm = add(v, scale(e, h));
             const tv = scale(b, h);
             const sv = scale(tv, 2 / (1 + dot(tv, tv)));
             const vp = add(vm, cross(add(vm, cross(vm, tv)), sv));
             v = add(vp, scale(e, h));
+            if (p.rf_e > 0) rf_work += e_charge * dot(erf, scale(add(v, v_before), 0.5)) * dt;
             x = add(x, scale(v, dt));
 
             if (s % kick_every == 0 and p.nu_hz > 0) {
@@ -376,7 +471,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
                 got_past = true;
                 passed += 1;
             }
-            if (f.hitsRing(x)) {
+            if (f.hitsRing(x) or f.hitsGate(x)) {
                 alive = false;
                 lost_ring += 1;
             } else if (@abs(x[2]) >= plate_z) {
@@ -400,7 +495,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
         t_out[k] = p.t_end * 1e6 * @as(f64, @floatFromInt(k)) / @as(f64, @floatFromInt(p.samples));
         kept[k] = @as(f64, @floatFromInt(alive_at[k])) / n;
     }
-    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .passed_squeeze = passed, .lost_ring = lost_ring, .started_in_band = started_in_band, .lost_in_band = lost_in_band, .omega = spinRate(p) };
+    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .passed_squeeze = passed, .lost_ring = lost_ring, .rf_work = rf_work, .rf_omega = rf_omega, .started_in_band = started_in_band, .lost_in_band = lost_in_band, .omega = spinRate(p) };
 }
 
 test "no spin, no collisions: losses only from the initial escape cone" {
@@ -569,4 +664,12 @@ test "cells: field dips between peaks and returns to the squeeze peak" {
     try std.testing.expectApproxEqRel(15.0, f.bz(6.0), 1e-9);
     try std.testing.expectApproxEqRel(15.0, f.bz(8.0), 1e-9);
     try std.testing.expectApproxEqRel(0.2, f.bz(10.0), 1e-9);
+}
+
+test "gate pair makes gate_t sideways on the centre line" {
+    const p = Params{ .gate_t = 5, .length = 10 };
+    var b: V3 = .{ 0, 0, 0 };
+    gateAdd(p, .{ 0, 0, 5.3 }, &b);
+    try std.testing.expectApproxEqRel(5.0, b[0], 1e-6);
+    try std.testing.expectApproxEqAbs(0.0, b[1], 1e-9);
 }

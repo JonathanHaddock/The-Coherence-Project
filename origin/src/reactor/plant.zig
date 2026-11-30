@@ -70,6 +70,7 @@ pub const Plant = struct {
     volts: f64,
     loss_in_collision_times: f64, // how many collision times an ion lasts
     // gas near the edge
+    rf_power: f64 = 0, // W the radio wave puts into the plasma
     gas_density: f64 = 1e16, // neutral atoms per m^3 at the plasma edge (illustrative)
     // blanket
     blanket_k: f64 = 0.7, // how close the blanket is to self-sustaining (1 = chain reaction)
@@ -138,7 +139,8 @@ pub fn evaluate(p: Plant) Report {
     const gas = p.gas_density * n * swap_xsec * edge_speed * skin_vol * 0.5 * m_fuel * edge_speed * edge_speed;
 
     const losses = rad + leak;
-    const heating = @max(0, losses - helium);
+    // radio-wave power goes in as heat; it covers (or exceeds) the heating needed
+    const heating = @max(@max(0, losses - helium), p.rf_power);
     const drive = drive_loss + gas;
     const q = fusion / (heating + drive);
 
