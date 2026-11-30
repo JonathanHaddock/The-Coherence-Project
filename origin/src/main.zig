@@ -33,6 +33,7 @@ const diffusion = @import("reactor/diffusion.zig");
 const kinetics = @import("reactor/kinetics.zig");
 const diffusion2d = @import("reactor/diffusion2d.zig");
 const rdesign = @import("reactor/design.zig");
+const spin = @import("reactor/spin.zig");
 const heatmap_svg = @import("visualization/heatmap_svg.zig");
 const reactor_svg = @import("visualization/reactor_svg.zig");
 
@@ -42,6 +43,7 @@ test {
     _ = kinetics;
     _ = diffusion2d;
     _ = rdesign;
+    _ = spin;
     _ = koide;
     _ = projector;
     _ = weak;
@@ -118,6 +120,7 @@ fn help() void {
         \\  origin reactor design <file.json> [--no-open]
         \\  origin reactor optimize <file.json> [--no-open]
         \\  origin reactor materials
+        \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [--no-open]
         \\  origin help
         \\
     , .{});
@@ -1524,6 +1527,12 @@ const ReactorArgs = struct {
     insertion: f64 = 1.0,
     boron: f64 = 0,
     file: ?[]const u8 = null,
+    kv: f64 = 100,
+    mirror: f64 = 5,
+    b0: f64 = 1,
+    tkev: f64 = 1,
+    nu_khz: f64 = 50,
+    run_us: f64 = 100,
     fuel_set: bool = false,
     open_it: bool = true,
 };
@@ -1572,6 +1581,23 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
             ra.rho = try std.fmt.parseFloat(f64, v);
         } else if (std.mem.eql(u8, k, "t")) {
             ra.t_end = try std.fmt.parseFloat(f64, v);
+        } else if (std.mem.eql(u8, k, "kv")) {
+            ra.kv = try std.fmt.parseFloat(f64, v);
+        } else if (std.mem.eql(u8, k, "mirror")) {
+            ra.mirror = try std.fmt.parseFloat(f64, v);
+            if (ra.mirror < 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "b")) {
+            ra.b0 = try std.fmt.parseFloat(f64, v);
+            if (ra.b0 <= 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "tk")) {
+            ra.tkev = try std.fmt.parseFloat(f64, v);
+            if (ra.tkev <= 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "nu")) {
+            ra.nu_khz = try std.fmt.parseFloat(f64, v);
+            if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "us")) {
+            ra.run_us = try std.fmt.parseFloat(f64, v);
+            if (ra.run_us <= 0) return error.BadValue;
         } else if (std.mem.eql(u8, k, "feedback")) {
             ra.feedback = !std.mem.eql(u8, v, "off");
         } else return error.UnknownOption;
@@ -1597,6 +1623,7 @@ fn reactorReport(io: std.Io, gpa: std.mem.Allocator, args: *std.process.Args.Ite
         return;
     }
     if (std.mem.eql(u8, ra.sub, "kinetics")) return reactorKinetics(io, gpa, ra);
+    if (std.mem.eql(u8, ra.sub, "spin")) return reactorSpin(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "lattice")) return reactorLattice(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "boron")) return reactorBoron(gpa, ra);
     if (std.mem.eql(u8, ra.sub, "design")) return reactorDesign(io, gpa, ra, false);
@@ -1947,6 +1974,66 @@ fn reactorBoron(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     std.debug.print("  boron worth       {d:.1} pcm/ppm (first 100 ppm)\n", .{worth});
     std.debug.print("  critical boron    {d:.0} ppm\n\n", .{ppm});
     std.debug.print("  Boron in the coolant soaks up thermal neutrons evenly everywhere, so it\n  cancels excess reactivity without the flux holes rods make. Operators\n  dilute it as fuel burns up to hold the core critical.\n\n", .{});
+}
+
+fn reactorSpin(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
+    reactorBanner("SPINNING STRAIGHT TUBE");
+    const base = spin.Params{
+        .b0 = ra.b0,
+        .mirror = ra.mirror,
+        .t_kev = ra.tkev,
+        .nu_hz = ra.nu_khz * 1e3,
+        .t_end = ra.run_us * 1e-6,
+    };
+    std.debug.print("  tube        {d:.1} m long, {d:.2} m radius\n", .{ base.length, base.radius });
+    std.debug.print("  field       {d:.2} T middle, {d:.2} T at the ends (squeeze x{d:.1})\n", .{ base.b0, base.b0 * base.mirror, base.mirror });
+    std.debug.print("  ions        {d} deuterons at {d:.2} keV, collisions {d:.0} kHz, {d:.0} us run\n\n", .{ base.ions, base.t_kev, base.nu_hz / 1e3, ra.run_us });
+
+    const fracs = [_]f64{ 0, 0.25, 0.5, 1.0 };
+    const colors = [_][]const u8{ "#8a8983", reactor_svg.orange, reactor_svg.green, reactor_svg.blue };
+    var kept_series: [fracs.len][]f64 = undefined;
+    var names: [fracs.len][]u8 = undefined;
+    var t_axis: []f64 = &.{};
+    std.debug.print("  {s:>8} {s:>10} {s:>13} {s:>9} {s:>10} {s:>9}\n", .{ "kV", "spin kHz", "hill keV (r=a/2)", "kept", "out ends", "to wall" });
+    for (fracs, 0..) |fr, k| {
+        var p = base;
+        p.volts = ra.kv * fr * 1e3;
+        const r = try spin.run(gpa, p);
+        defer gpa.free(r.t);
+        kept_series[k] = r.kept;
+        if (k == 0) t_axis = try gpa.dupe(f64, r.t);
+        names[k] = try std.fmt.allocPrint(gpa, "{d:.0} kV", .{p.volts / 1e3});
+        std.debug.print("  {d:>8.0} {d:>10.1} {d:>16.2} {d:>8.0}% {d:>10} {d:>9}\n", .{
+            p.volts / 1e3,
+            r.omega / (2 * std.math.pi) / 1e3,
+            spin.spinBarrierKev(p, 0.5 * p.radius),
+            100 * r.kept[r.kept.len - 1],
+            r.lost_ends,
+            r.lost_wall,
+        });
+    }
+    defer gpa.free(t_axis);
+    defer for (0..fracs.len) |k| {
+        gpa.free(kept_series[k]);
+        gpa.free(names[k]);
+    };
+    std.debug.print("\n  The hill is the extra energy the spin makes an ion climb to reach an end.\n  Once it is a few times the ion temperature, the ends stop leaking.\n  Not modelled: the plasma's own instabilities, which cap how fast it can spin.\n\n", .{});
+
+    var series: [fracs.len]reactor_svg.Series = undefined;
+    for (0..fracs.len) |k| series[k] = .{ .name = names[k], .color = colors[k], .y = kept_series[k] };
+    const subtitle = try std.fmt.allocPrint(gpa, "deuterons {d:.1} keV, {d:.1} T middle, squeeze x{d:.1}, collisions {d:.0} kHz", .{ base.t_kev, base.b0, base.mirror, base.nu_hz / 1e3 });
+    defer gpa.free(subtitle);
+    const svg = try reactor_svg.render(gpa, .{
+        .title = "Ions still held vs. spin voltage",
+        .subtitle = subtitle,
+        .x_label = "time (microseconds)",
+        .y_label = "fraction kept",
+        .x = t_axis,
+        .series = &series,
+        .y_min = 0,
+    });
+    defer gpa.free(svg);
+    try writeAndOpen(io, gpa, "reactor-spin.svg", svg, ra.open_it);
 }
 
 fn reactorKinetics(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {

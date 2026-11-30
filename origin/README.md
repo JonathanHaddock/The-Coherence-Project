@@ -61,6 +61,15 @@ Cross sections are illustrative textbook values, not from any real design. Tests
 against the analytic bare-slab and bare-square buckling results, the kinetics against the inhour equation, and the
 feedback run against its analytic equilibrium.
 
+### Spinning straight tube (fusion)
+
+`reactor spin` models a straight fusion tube with the field squeezed at both ends and the plasma spun around the
+centre line by a voltage from axis to edge. The spin flings ions outward, and because field lines bulge in the
+middle and pinch at the ends, outward also means toward the middle: the spin acts like gravity plugging the ends.
+It follows 600 deuterons with a deterministic collision scrambler and compares four voltages (0, 1/4, 1/2 and the
+full `kv=`), printing how many ions are still held and the height of the spin "hill" they must climb to escape.
+Ions don't act on the field or on each other, and the instabilities that cap real spin speed are not modelled.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

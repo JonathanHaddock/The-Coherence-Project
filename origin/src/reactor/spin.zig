@@ -1,0 +1,250 @@
+//! Spinning straight-tube fusion machine (rotating magnetic mirror).
+//!
+//! A straight tube with the magnetic field squeezed at both ends. A voltage
+//! between the axis and the outer edge spins the plasma around the tube's
+//! centre line. The spin flings ions outward; because field lines bulge out in
+//! the middle and pinch in at the ends, "outward" also means "toward the
+//! middle", so the spin acts like gravity holding ions away from the ends.
+//!
+//! Model (SI units, deuterium ions, test particles only):
+//!   on-axis field  Bz(z) = B0 * (1 + (R-1) * sin^2(pi z / L)),  ends at |z| = L/2
+//!   off-axis       Br    = -(r/2) dBz/dz           (slender-tube approximation)
+//!   voltage        phi   = V * Bz(z) r^2 / (B0 a^2) (constant along each field line)
+//! so every field line spins at the same rate omega = 2V / (B0 a^2).
+//!
+//! Collisions are a small deterministic nudge to each ion's direction (in the
+//! frame spinning with the plasma), driven by a fixed scrambler, not by chance.
+//! Same inputs, same output, every run.
+//!
+//! What it leaves out: ions do not push on the field or on each other's charge,
+//! there are no electrons, and the plasma instabilities that set a real spin
+//! speed limit are not modelled. It answers one question: does the spin plug
+//! the ends?
+
+const std = @import("std");
+
+pub const deuteron_mass = 3.3435837768e-27;
+pub const e_charge = 1.602176634e-19;
+
+pub const Params = struct {
+    b0: f64 = 1.0, // tesla, field at the middle
+    mirror: f64 = 5.0, // end field / middle field
+    length: f64 = 2.0, // metres, end to end
+    radius: f64 = 0.2, // metres, outer edge where the voltage is applied
+    volts: f64 = 0, // volts, axis to edge
+    t_kev: f64 = 1.0, // ion temperature
+    nu_hz: f64 = 5e4, // collision rate (how fast directions get scrambled)
+    t_end: f64 = 100e-6, // seconds simulated
+    ions: usize = 600,
+    samples: usize = 100,
+};
+
+pub const Result = struct {
+    t: []f64, // sample times (microseconds)
+    kept: []f64, // fraction still confined
+    lost_ends: usize,
+    lost_wall: usize,
+    omega: f64, // rad/s
+    pub fn deinit(self: Result, gpa: std.mem.Allocator) void {
+        gpa.free(self.t);
+        gpa.free(self.kept);
+    }
+};
+
+const V3 = [3]f64;
+
+inline fn dot(a: V3, b: V3) f64 {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+inline fn cross(a: V3, b: V3) V3 {
+    return .{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+}
+inline fn add(a: V3, b: V3) V3 {
+    return .{ a[0] + b[0], a[1] + b[1], a[2] + b[2] };
+}
+inline fn sub(a: V3, b: V3) V3 {
+    return .{ a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+}
+inline fn scale(a: V3, s: f64) V3 {
+    return .{ a[0] * s, a[1] * s, a[2] * s };
+}
+
+const Fields = struct {
+    p: Params,
+    k: f64, // pi / L
+
+    fn bz(f: Fields, z: f64) f64 {
+        const s = @sin(f.k * z);
+        return f.p.b0 * (1 + (f.p.mirror - 1) * s * s);
+    }
+    fn dbz(f: Fields, z: f64) f64 {
+        return f.p.b0 * (f.p.mirror - 1) * f.k * @sin(2 * f.k * z);
+    }
+    fn eval(f: Fields, x: V3, e: *V3, b: *V3) void {
+        const z = x[2];
+        const bzv = f.bz(z);
+        const d = f.dbz(z);
+        b.* = .{ -0.5 * x[0] * d, -0.5 * x[1] * d, bzv };
+        const c = f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
+        const r2 = x[0] * x[0] + x[1] * x[1];
+        e.* = .{ -2 * c * bzv * x[0], -2 * c * bzv * x[1], -c * r2 * d };
+    }
+};
+
+/// Deterministic scrambler: same (ion, step) always gives the same number in [0,1).
+fn scramble(a: u64, b: u64) f64 {
+    var z: u64 = a *% 0x9E3779B97F4A7C15 +% b *% 0xD1B54A32D192ED03 +% 0x632BE59BD9B4E019;
+    z = (z ^ (z >> 30)) *% 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) *% 0x94D049BB133111EB;
+    z ^= z >> 31;
+    return @as(f64, @floatFromInt(z >> 11)) * (1.0 / 9007199254740992.0);
+}
+
+/// Halton low-discrepancy point (evenly spread, no chance involved).
+fn halton(i: usize, base: usize) f64 {
+    var f: f64 = 1;
+    var r: f64 = 0;
+    var n = i + 1;
+    while (n > 0) {
+        f /= @floatFromInt(base);
+        r += f * @as(f64, @floatFromInt(n % base));
+        n /= base;
+    }
+    return r;
+}
+
+/// Inverse of the bell curve's cumulative area (good to ~1e-3; plenty here).
+fn normalFromUniform(u_in: f64) f64 {
+    const u = std.math.clamp(u_in, 1e-9, 1 - 1e-9);
+    const t = if (u < 0.5) @sqrt(-2 * @log(u)) else @sqrt(-2 * @log(1 - u));
+    const num = 2.515517 + 0.802853 * t + 0.010328 * t * t;
+    const den = 1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t;
+    const x = t - num / den;
+    return if (u < 0.5) -x else x;
+}
+
+/// Turn velocity v by a small angle `ang` in a direction picked by `u`.
+fn nudge(v: V3, ang: f64, u: f64) V3 {
+    const speed = @sqrt(dot(v, v));
+    if (speed == 0) return v;
+    const n = scale(v, 1 / speed);
+    const helper: V3 = if (@abs(n[0]) < 0.9) .{ 1, 0, 0 } else .{ 0, 1, 0 };
+    var e1 = cross(n, helper);
+    e1 = scale(e1, 1 / @sqrt(dot(e1, e1)));
+    const e2 = cross(n, e1);
+    const phi = 2 * std.math.pi * u;
+    const side = add(scale(e1, @cos(phi)), scale(e2, @sin(phi)));
+    return add(scale(v, @cos(ang)), scale(side, speed * @sin(ang)));
+}
+
+pub fn spinRate(p: Params) f64 {
+    return 2 * p.volts / (p.b0 * p.radius * p.radius);
+}
+
+/// Height of the spin "gravity" hill an ion must climb to reach an end,
+/// for an ion on the field line passing radius r at the middle. In keV.
+pub fn spinBarrierKev(p: Params, r_mid: f64) f64 {
+    const w = spinRate(p);
+    const joules = 0.5 * deuteron_mass * w * w * r_mid * r_mid * (1 - 1 / p.mirror);
+    return joules / (1e3 * e_charge);
+}
+
+pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
+    const f = Fields{ .p = p, .k = std.math.pi / p.length };
+    const qm = e_charge / deuteron_mass;
+    const omega_max = qm * p.b0 * p.mirror;
+    const dt = 0.08 / omega_max;
+    const steps: usize = @intFromFloat(@ceil(p.t_end / dt));
+    const kick_every: usize = 40;
+    const kick_ang = @sqrt(2 * p.nu_hz * dt * @as(f64, @floatFromInt(kick_every)));
+    const vth = @sqrt(p.t_kev * 1e3 * e_charge / deuteron_mass);
+    const half = 0.5 * p.length;
+
+    const t_out = try gpa.alloc(f64, p.samples + 1);
+    errdefer gpa.free(t_out);
+    const kept = try gpa.alloc(f64, p.samples + 1);
+    errdefer gpa.free(kept);
+    const alive_at = try gpa.alloc(usize, p.samples + 1);
+    defer gpa.free(alive_at);
+    @memset(alive_at, 0);
+
+    var lost_ends: usize = 0;
+    var lost_wall: usize = 0;
+
+    for (0..p.ions) |i| {
+        // start in the middle slice, spread evenly over the inner 60% of the radius
+        const rr = 0.6 * p.radius * @sqrt(halton(i, 2));
+        const th = 2 * std.math.pi * halton(i, 3);
+        var x: V3 = .{ rr * @cos(th), rr * @sin(th), 0.1 * p.length * (halton(i, 5) - 0.5) };
+        var v: V3 = .{
+            vth * normalFromUniform(halton(i, 7)),
+            vth * normalFromUniform(halton(i, 11)),
+            vth * normalFromUniform(halton(i, 13)),
+        };
+        var e: V3 = undefined;
+        var b: V3 = undefined;
+        f.eval(x, &e, &b);
+        const drift = scale(cross(e, b), 1 / dot(b, b)); // spin with the plasma
+        v = add(v, drift);
+
+        var alive = true;
+        var s: usize = 0;
+        var next_sample: usize = 0;
+        while (s <= steps) : (s += 1) {
+            const sidx = (s * p.samples) / steps;
+            while (next_sample <= sidx and next_sample <= p.samples) : (next_sample += 1) {
+                if (alive) alive_at[next_sample] += 1;
+            }
+            if (!alive or s == steps) break;
+
+            // standard magnetic push step: half electric kick, magnetic turn, half electric kick
+            f.eval(x, &e, &b);
+            const h = 0.5 * qm * dt;
+            const vm = add(v, scale(e, h));
+            const tv = scale(b, h);
+            const sv = scale(tv, 2 / (1 + dot(tv, tv)));
+            const vp = add(vm, cross(add(vm, cross(vm, tv)), sv));
+            v = add(vp, scale(e, h));
+            x = add(x, scale(v, dt));
+
+            if (s % kick_every == 0 and p.nu_hz > 0) {
+                f.eval(x, &e, &b);
+                const u = scale(cross(e, b), 1 / dot(b, b));
+                v = add(nudge(sub(v, u), kick_ang, scramble(i, s)), u);
+            }
+
+            if (@abs(x[2]) >= half) {
+                alive = false;
+                lost_ends += 1;
+            } else if (x[0] * x[0] + x[1] * x[1] >= p.radius * p.radius) {
+                alive = false;
+                lost_wall += 1;
+            }
+        }
+        while (next_sample <= p.samples) : (next_sample += 1) {
+            if (alive) alive_at[next_sample] += 1;
+        }
+    }
+
+    const n: f64 = @floatFromInt(p.ions);
+    for (0..p.samples + 1) |k| {
+        t_out[k] = p.t_end * 1e6 * @as(f64, @floatFromInt(k)) / @as(f64, @floatFromInt(p.samples));
+        kept[k] = @as(f64, @floatFromInt(alive_at[k])) / n;
+    }
+    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .omega = spinRate(p) };
+}
+
+test "no spin, no collisions: losses only from the initial escape cone" {
+    const gpa = std.testing.allocator;
+    const r = try run(gpa, .{ .ions = 100, .nu_hz = 0, .t_end = 20e-6, .samples = 10 });
+    defer r.deinit(gpa);
+    // with mirror ratio 5 roughly 1 - sqrt(1 - 1/5) ~ 10% start inside the cone
+    try std.testing.expect(r.kept[r.kept.len - 1] > 0.75);
+    try std.testing.expect(r.kept[r.kept.len - 1] < 0.98);
+}
+
+test "spin barrier grows with voltage squared" {
+    const a = spinBarrierKev(.{ .volts = 50e3 }, 0.1);
+    const b = spinBarrierKev(.{ .volts = 100e3 }, 0.1);
+    try std.testing.expectApproxEqRel(4.0, b / a, 1e-9);
+}
