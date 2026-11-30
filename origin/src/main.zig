@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1543,6 +1543,8 @@ const ReactorArgs = struct {
     beta: f64 = 0.3,
     gas: f64 = 1e16,
     blanket_k: f64 = 0.7,
+    plug_t: f64 = 0,
+    ring_cm: f64 = 4,
     fuel_set: bool = false,
     open_it: bool = true,
 };
@@ -1605,6 +1607,12 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "plug")) {
+            ra.plug_t = try std.fmt.parseFloat(f64, v);
+            if (ra.plug_t < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "ring")) {
+            ra.ring_cm = try std.fmt.parseFloat(f64, v);
+            if (ra.ring_cm < 1.5 or ra.ring_cm > 12) return error.BadValue;
         } else if (std.mem.eql(u8, k, "beta")) {
             ra.beta = try std.fmt.parseFloat(f64, v);
             if (ra.beta <= 0 or ra.beta >= 1) return error.BadValue;
@@ -2240,6 +2248,8 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .ions = 400,
         .fan_len = 2,
         .b_plate = ra.b_plate,
+        .plug_t = ra.plug_t,
+        .ring_r = ra.ring_cm / 100,
     };
     const plate_rep = spin.plate(sim, pp);
     sim.volts = plate_rep.v_arc;
@@ -2250,6 +2260,10 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     defer r.deinit(gpa);
     const tau_sim = spin.tailLossTime(r, sim.t_end);
     const held = tau_sim * nu_sim;
+    if (ra.plug_t > 0) {
+        std.debug.print("          ring blocker in each squeeze: {d:.0} cm loop adding {d:.0} T at its centre\n", .{ ra.ring_cm, ra.plug_t });
+        std.debug.print("          ions that hit a ring housing: {d} of {d}\n", .{ r.lost_ring, sim.ions });
+    }
     std.debug.print("          ions last {d:.1} collision times once the first rush is over\n\n", .{held});
 
     std.debug.print("  where the losses come from (starting distance from the centre line):\n", .{});

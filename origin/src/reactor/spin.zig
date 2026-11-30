@@ -42,6 +42,12 @@ pub const Params = struct {
     // at the squeeze.
     fan_len: f64 = 0,
     b_plate: f64 = 0.2,
+    // Ring blocker: a small superconducting loop on the centre line in the mouth
+    // of each squeeze. plug_t is the extra field it adds at its own centre.
+    // plug_t = 0 means no ring.
+    plug_t: f64 = 0,
+    ring_r: f64 = 0.04, // loop radius, m
+    ring_w: f64 = 0.01, // housing thickness around the wire (radius of the tube), m
 };
 
 pub const Result = struct {
@@ -50,6 +56,7 @@ pub const Result = struct {
     lost_ends: usize,
     lost_wall: usize,
     passed_squeeze: usize, // ions that got past the squeeze at least once
+    lost_ring: usize, // ions that hit a ring housing
     // losses sorted by where each ion started: 5 bands from the centre line out
     started_in_band: [5]usize,
     lost_in_band: [5]usize,
@@ -111,16 +118,105 @@ const Fields = struct {
         const bzv = f.bz(z);
         const d = f.dbz(z);
         b.* = .{ -0.5 * x[0] * d, -0.5 * x[1] * d, bzv };
-        const c = f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
+        if (f.p.plug_t > 0) {
+            const half = 0.5 * f.p.length;
+            ringAdd(f.p, x, half, b);
+            ringAdd(f.p, x, -half, b);
+        }
+        // Voltage is constant along field lines and grows with the flux enclosed,
+        // so E = -(2V / (B0 a^2)) * grad(flux). grad(flux) = (r Bz) r_hat - (r Br) z_hat.
+        const c = 2 * f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
+        const r_br = x[0] * b[0] + x[1] * b[1];
+        e.* = .{ -c * x[0] * b[2], -c * x[1] * b[2], c * r_br };
+    }
+    fn flux(f: Fields, x: V3) f64 {
         const r2 = x[0] * x[0] + x[1] * x[1];
-        e.* = .{ -2 * c * bzv * x[0], -2 * c * bzv * x[1], -c * r2 * d };
+        var psi = 0.5 * r2 * f.bz(x[2]);
+        if (f.p.plug_t > 0) {
+            const half = 0.5 * f.p.length;
+            psi += ringFlux(f.p, x, half) + ringFlux(f.p, x, -half);
+        }
+        return psi;
+    }
+    fn hitsRing(f: Fields, x: V3) bool {
+        if (f.p.plug_t <= 0) return false;
+        const half = 0.5 * f.p.length;
+        const rho = @sqrt(x[0] * x[0] + x[1] * x[1]);
+        const dr = rho - f.p.ring_r;
+        const w2 = f.p.ring_w * f.p.ring_w;
+        const d1 = x[2] - half;
+        const d2 = x[2] + half;
+        return dr * dr + d1 * d1 < w2 or dr * dr + d2 * d2 < w2;
     }
     /// Outside the outermost field line (the one at radius a in the middle)?
     fn outside(f: Fields, x: V3) bool {
-        const r2 = x[0] * x[0] + x[1] * x[1];
-        return r2 * f.bz(x[2]) >= f.p.radius * f.p.radius * f.p.b0;
+        return f.flux(x) >= 0.5 * f.p.radius * f.p.radius * f.p.b0;
     }
 };
+
+
+// ---- ring blocker field (exact field of a circular current loop)
+
+/// Complete elliptic integrals K(m), E(m) by the arithmetic-geometric mean.
+fn ellipticKE(m: f64) [2]f64 {
+    var a: f64 = 1;
+    var b: f64 = @sqrt(@max(1e-300, 1 - m));
+    var sum: f64 = 0.5 * m; // 2^(n-1) c_n^2 for n = 0
+    var pow2: f64 = 1;
+    for (0..30) |_| {
+        const c = 0.5 * (a - b);
+        const an = 0.5 * (a + b);
+        b = @sqrt(a * b);
+        a = an;
+        sum += pow2 * c * c;
+        pow2 *= 2;
+        if (@abs(c) < 1e-15) break;
+    }
+    const k = std.math.pi / (2 * a);
+    return .{ k, k * (1 - sum) };
+}
+
+/// Current in the loop that adds plug_t tesla at the loop's centre.
+fn ringCurrent(p: Params) f64 {
+    return 2 * p.ring_r * p.plug_t / (4e-7 * std.math.pi);
+}
+
+/// Add the field of a loop centred on the axis at z0.
+fn ringAdd(p: Params, x: V3, z0: f64, b: *V3) void {
+    const zeta = x[2] - z0;
+    if (@abs(zeta) > 1.0) return; // negligible beyond 1 m for a few-cm loop
+    const r0 = p.ring_r;
+    const rho = @sqrt(x[0] * x[0] + x[1] * x[1]);
+    const mu_i = 4e-7 * std.math.pi * ringCurrent(p);
+    const q = (r0 + rho) * (r0 + rho) + zeta * zeta;
+    const g = (r0 - rho) * (r0 - rho) + zeta * zeta;
+    const m = 4 * r0 * rho / q;
+    const ke = ellipticKE(m);
+    const pre = mu_i / (2 * std.math.pi * @sqrt(q));
+    const bz_l = pre * (ke[0] + (r0 * r0 - rho * rho - zeta * zeta) / g * ke[1]);
+    b[2] += bz_l;
+    if (rho > 1e-9) {
+        const br = pre * zeta / rho * (-ke[0] + (r0 * r0 + rho * rho + zeta * zeta) / g * ke[1]);
+        b[0] += br * x[0] / rho;
+        b[1] += br * x[1] / rho;
+    }
+}
+
+/// Flux (rho * A_phi) of a loop centred at z0, for the wall check.
+fn ringFlux(p: Params, x: V3, z0: f64) f64 {
+    const zeta = x[2] - z0;
+    if (@abs(zeta) > 1.0) return 0;
+    const r0 = p.ring_r;
+    const rho = @sqrt(x[0] * x[0] + x[1] * x[1]);
+    if (rho < 1e-9) return 0;
+    const mu_i = 4e-7 * std.math.pi * ringCurrent(p);
+    const q = (r0 + rho) * (r0 + rho) + zeta * zeta;
+    const m = 4 * r0 * rho / q;
+    const k = @sqrt(m);
+    const ke = ellipticKE(m);
+    const a_phi = mu_i / (std.math.pi * k) * @sqrt(r0 / rho) * ((1 - 0.5 * m) * ke[0] - ke[1]);
+    return rho * a_phi;
+}
 
 /// Deterministic scrambler: same (ion, step) always gives the same number in [0,1).
 fn scramble(a: u64, b: u64) f64 {
@@ -183,7 +279,7 @@ pub fn spinBarrierKev(p: Params, r_mid: f64) f64 {
 pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     const f = Fields{ .p = p, .k = std.math.pi / p.length };
     const qm = e_charge / deuteron_mass;
-    const omega_max = qm * p.b0 * p.mirror;
+    const omega_max = qm * (p.b0 * p.mirror + 2.5 * p.plug_t);
     const dt = 0.08 / omega_max;
     const steps: usize = @intFromFloat(@ceil(p.t_end / dt));
     const kick_every: usize = 40;
@@ -203,6 +299,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     var lost_ends: usize = 0;
     var lost_wall: usize = 0;
     var passed: usize = 0;
+    var lost_ring: usize = 0;
     var started_in_band = [5]usize{ 0, 0, 0, 0, 0 };
     var lost_in_band = [5]usize{ 0, 0, 0, 0, 0 };
 
@@ -253,7 +350,10 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
                 got_past = true;
                 passed += 1;
             }
-            if (@abs(x[2]) >= plate_z) {
+            if (f.hitsRing(x)) {
+                alive = false;
+                lost_ring += 1;
+            } else if (@abs(x[2]) >= plate_z) {
                 alive = false;
                 lost_ends += 1;
             } else if (f.outside(x)) {
@@ -274,7 +374,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
         t_out[k] = p.t_end * 1e6 * @as(f64, @floatFromInt(k)) / @as(f64, @floatFromInt(p.samples));
         kept[k] = @as(f64, @floatFromInt(alive_at[k])) / n;
     }
-    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .passed_squeeze = passed, .started_in_band = started_in_band, .lost_in_band = lost_in_band, .omega = spinRate(p) };
+    return .{ .t = t_out, .kept = kept, .lost_ends = lost_ends, .lost_wall = lost_wall, .passed_squeeze = passed, .lost_ring = lost_ring, .started_in_band = started_in_band, .lost_in_band = lost_in_band, .omega = spinRate(p) };
 }
 
 test "no spin, no collisions: losses only from the initial escape cone" {
@@ -410,4 +510,27 @@ pub fn tailLossTime(r: Result, t_end: f64) f64 {
     if (k2 <= 0 or k1 <= k2) return std.math.inf(f64);
     const dt = t_end * @as(f64, @floatFromInt(n - start)) / @as(f64, @floatFromInt(n));
     return dt / @log(k1 / k2);
+}
+
+test "ring: field at loop centre equals plug_t, and K/E match known values" {
+    const ke = ellipticKE(0.5);
+    try std.testing.expectApproxEqRel(1.8540746773, ke[0], 1e-9);
+    try std.testing.expectApproxEqRel(1.3506438810, ke[1], 1e-9);
+    const p = Params{ .plug_t = 10, .ring_r = 0.04, .length = 10 };
+    var b: V3 = .{ 0, 0, 0 };
+    ringAdd(p, .{ 0, 0, 5 }, 5, &b);
+    try std.testing.expectApproxEqRel(10.0, b[2], 1e-9);
+}
+
+test "general E matches the old slender-tube formula with no ring" {
+    const p = Params{ .volts = 1e5 };
+    const f = Fields{ .p = p, .k = std.math.pi / p.length };
+    var e: V3 = undefined;
+    var b: V3 = undefined;
+    const x: V3 = .{ 0.05, 0.02, 0.3 };
+    f.eval(x, &e, &b);
+    const c = p.volts / (p.b0 * p.radius * p.radius);
+    const r2 = x[0] * x[0] + x[1] * x[1];
+    try std.testing.expectApproxEqRel(-2 * c * f.bz(x[2]) * x[0], e[0], 1e-12);
+    try std.testing.expectApproxEqRel(-c * r2 * f.dbz(x[2]), e[2], 1e-12);
 }

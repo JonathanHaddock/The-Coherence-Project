@@ -85,6 +85,10 @@ burn, helium heating, leak and electron losses, radiation, spin drive, drag from
 (`gas=` atoms/m^3), spin speed checks, and a thorium blanket (`k=`). It reports Q, net electricity, and how
 much better confinement would need to be to break even. Many inputs are illustrative; the output says which.
 
+`plug=` adds a ring blocker: a small superconducting loop (`ring=` cm radius) on the centre line in the mouth of
+each squeeze, adding `plug=` tesla at its centre. It targets the centre-line leak without squeezing the whole
+tube harder. The field is the exact field of a current loop; ions that hit the ring's housing are counted.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a
