@@ -150,7 +150,10 @@ pub fn evaluate(p: Plant) Report {
     // ion carries ~2 T_i out; electron carries ~2 T_e plus ~3.5 T_e falling
     // through the voltage layer in front of the plate
     const leak_i = pairs_lost * 2 * tj;
-    const leak_e = pairs_lost * 5.5 * tej;
+    // 6.8 T_e per electron: from origin's own field-line runs (reactor fieldline),
+    // which give ~8.8 T per pair with ions and electrons at equal heat and a fan
+    // (measured on the Russian machine: 6.3; theory: ~8).
+    const leak_e = pairs_lost * 6.8 * tej;
     const leak = leak_i + leak_e;
     // Ions warmer than electrons hand them heat through collisions. Electron
     // collision time (handbook), stretched by the mass ratio for energy sharing.

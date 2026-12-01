@@ -133,6 +133,15 @@ pressure, heat ions hand to electrons, plug cost at each electron heat (simple p
 whose microwave-heated electrons are now counted), the electron heat the plasma settles at on its own, and a
 check that field lines spread out enough before the plate (~68x) to keep cold plate electrons from streaming in.
 
+### Electrons along a field line
+
+`reactor fieldline` follows ions and electrons along one field line, from the middle through the squeeze and the
+fan to the plate, with the electric field solved from the particles. Collisions keep the middle at the source
+electron heat. The plate can bounce electrons back (`backscatter=`) and knock out cold ones (`yield=`; at or above
+1 the voltage layer at the plate could collapse). Benchmark with a 30x fan and no plate emission: total voltage drop
+4.6 T and 2.85 T in the fan (measured on the Russian machine: 4.6 T and 2.6-3.1 T), 8.8 T per ion-electron pair
+(measured 6.3, theory ~8). Ions are 100 electron masses, so the "enough fan" line is ~10x here instead of ~43-68x.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a
