@@ -26,7 +26,7 @@ aside h2{font-size:12px;color:var(--dim);margin:2px 0 8px;text-transform:upperca
 <header><h1>SPINNING STRAIGHT-TUBE HYBRID · 3D</h1><span>origin reactor plant design, Dec 2026. Drag to rotate, scroll or pinch to zoom, right-drag or two-finger to pan.</span></header>
 <main>
 <section id="view">
- <div class="bar"><button id="cut" class="on">cutaway</button><button id="all">show all</button><button id="reset">reset view</button><button id="fl" class="on">field lines</button></div>
+ <div class="bar"><button id="cut" class="on">cutaway</button><button id="all">whole machine</button><button id="reset">reset view</button><button id="fl" class="on">field lines</button></div>
  <div id="hint">Tap a part in the list, or on the model, to highlight only that part. Tap it again to clear.</div>
 </section>
 <aside><h2>Components</h2><div id="list"></div><div id="detail">Pick a component.</div></aside>
@@ -1290,9 +1290,13 @@ addComp('shield','Neutron shield','#6c727c','Thick shielding (steel and borated 
 // ------------------------------------------------------------ list + highlight
 const list=document.getElementById('list'),detail=document.getElementById('detail');
 let selected=null;
+const whole=document.createElement('div');whole.className='item sel';
+whole.innerHTML='<span class="sw" style="background:linear-gradient(135deg,#ff7a4d,#5aa9ff,#e0a33a,#6bd18f)"></span><div><b>Whole machine</b><i>show every part</i></div>';
+whole.onclick=()=>select(null);list.appendChild(whole);
 comps.forEach(c=>{const d=document.createElement('div');d.className='item';d.innerHTML='<span class="sw" style="background:'+c.color+'"></span><div><b>'+c.name+'</b></div>';
  d.onclick=()=>select(selected===c?null:c);c.el=d;list.appendChild(d);});
 function apply(){
+ whole.classList.toggle('sel',!selected);
  comps.forEach(c=>{const on=!selected||selected===c;c.el.classList.toggle('sel',selected===c);
   c.group.traverse(o=>{if(!o.material)return;const b=o.userData.base;const m=o.material;
    if(!selected){m.transparent=b.transparent;m.opacity=b.opacity;m.depthWrite=b.depthWrite;if(m.emissive){m.emissive.setHex(b.emissive);m.emissiveIntensity=b.ei;}}
@@ -1300,7 +1304,8 @@ function apply(){
    else{m.transparent=true;m.opacity=0.05;m.depthWrite=false;if(m.emissive){m.emissive.setHex(0);m.emissiveIntensity=0;}}
    m.needsUpdate=true;});
   if(c.id==='field')c.group.visible=flOn||selected===c;});
- detail.innerHTML=selected?'<b>'+selected.name+'</b><br><span class="k">'+selected.desc+'</span>':'Pick a component.';}
+ detail.innerHTML=selected?'<button id="clr" style="float:right">show whole machine</button><b>'+selected.name+'</b><br><span class="k">'+selected.desc+'</span>':'Showing the whole machine. Pick a component to highlight only it.';
+ const clr=document.getElementById('clr');if(clr)clr.onclick=()=>select(null);}
 function select(c){selected=c;apply();if(c&&c.el.scrollIntoView)c.el.scrollIntoView({block:'nearest'});}
 
 // tap on the model selects
