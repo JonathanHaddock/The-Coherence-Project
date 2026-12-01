@@ -41,11 +41,22 @@ pub const Params = struct {
     max_growth: f64 = 4, // stop adding particles past this many times the start
     samples: usize = 50,
     real_mass: f64 = 3670, // deuterium / electron, used to keep electrons' view of the gas realistic
+    // Gas supply feedback (off when feedback = false). Gas density g starts at 1.
+    //   pumping: cold walls remove gas, g falls by g/pump_time per unit time
+    //   supply: matches pumping at the start; a share `desorb` of it scales with
+    //           the electron heat hitting the plate (density x heat^1.5), the rest
+    //           is fixed recycling
+    //   use-up: each ionization removes 1/gas_atoms of the starting gas
+    feedback: bool = false,
+    pump_time: f64 = 1500,
+    desorb: f64 = 0.5,
+    gas_atoms: f64 = 4e5,
 };
 
 pub const Sample = struct {
     t: f64,
     te: f64, // mean electron energy / starting
+    gas: f64 = 1, // gas density / starting
     ionizations: usize, // cumulative
     field_energy: f64, // per cell, normalized
 };
@@ -60,6 +71,8 @@ pub const Result = struct {
     early_rate: f64, // ionizations per unit time, first quarter
     late_rate: f64, // last quarter
     capped: bool,
+    gas_end: f64 = 1,
+    gas_max: f64 = 1,
     pub fn deinit(self: Result, gpa: std.mem.Allocator) void {
         gpa.free(self.samples);
     }
@@ -141,14 +154,14 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     // Light test ions make every speed look bigger to electrons. Scale the gas speed
     // electrons see so (1/2 m_e v^2) / ionization energy matches real deuterium.
     const v0e = v0 * @sqrt(p.mass_i / p.real_mass);
-    const cap = @as(usize, @intFromFloat(p.max_growth * @as(f64, @floatFromInt(n0))));
 
+    const cap = @as(usize, @intFromFloat(p.max_growth * @as(f64, @floatFromInt(n0))));
     var el: std.ArrayList(P) = .empty;
     defer el.deinit(gpa);
     var io: std.ArrayList(P) = .empty;
     defer io.deinit(gpa);
-    try el.ensureTotalCapacity(gpa, n0 * 2);
-    try io.ensureTotalCapacity(gpa, n0 * 2);
+    try el.ensureTotalCapacity(gpa, cap + 1);
+    try io.ensureTotalCapacity(gpa, cap + 1);
 
     const vti = @sqrt(p.t_ion / p.mass_i);
     for (0..n0) |i| {
@@ -174,6 +187,10 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     var next_sample: usize = 0;
     var count_at_q1: usize = 0;
     var count_at_q3: usize = 0;
+    var gas: f64 = 1;
+    var gas_max: f64 = 1;
+    var te_now: f64 = 1;
+    const ne0: f64 = @floatFromInt(n0);
 
     for (0..p.steps + 1) |s| {
         // charge on the grid (cloud-in-cell), then field along the box
@@ -213,6 +230,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
                 .te = ke / @as(f64, @floatFromInt(el.items.len)) / 1.5,
                 .ionizations = count,
                 .field_energy = fe / length,
+                .gas = gas,
             };
             next_sample += 1;
         }
@@ -224,6 +242,12 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
             push(a, fieldAt(ef, a.x, length), 1, p.mass_i, bx, bz, p.dt);
             a.x = wrap(a.x + a.vx * p.dt, length);
         }
+        if (p.feedback and s % 50 == 0) {
+            var ke: f64 = 0;
+            for (el.items) |e| ke += 0.5 * (e.vx * e.vx + e.vy * e.vy + e.vz * e.vz);
+            te_now = ke / @as(f64, @floatFromInt(el.items.len)) / 1.5;
+        }
+        const count_before = count;
         const n_before = el.items.len;
         for (0..n_before) |idx| {
             const a = &el.items[idx];
@@ -234,7 +258,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
             const rvx = a.vx - v0e;
             const vrel2 = rvx * rvx + a.vy * a.vy + a.vz * a.vz;
             const e_rel = 0.5 * vrel2;
-            const chance = ionRate(p.k_ion, e_rel, @sqrt(vrel2), p.ion_energy) * p.dt;
+            const chance = gas * ionRate(p.k_ion, e_rel, @sqrt(vrel2), p.ion_energy) * p.dt;
             if (chance > 0 and scramble(idx, s) < chance) {
                 if (el.items.len >= cap or io.items.len >= cap) {
                     capped = true;
@@ -257,6 +281,15 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
                 count += 1;
             }
         }
+        if (p.feedback) {
+            const ne = @as(f64, @floatFromInt(el.items.len)) / ne0;
+            const heat_flux = ne * std.math.pow(f64, @max(te_now, 0.01), 1.5);
+            const supply = ((1 - p.desorb) + p.desorb * heat_flux) / p.pump_time;
+            gas += p.dt * (supply - gas / p.pump_time);
+            gas -= @as(f64, @floatFromInt(count - count_before)) / p.gas_atoms;
+            gas = @max(gas, 0);
+            gas_max = @max(gas_max, gas);
+        }
     }
 
     var ke_e1: f64 = 0;
@@ -272,6 +305,8 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
         .early_rate = @as(f64, @floatFromInt(count_at_q1)) / quarter,
         .late_rate = @as(f64, @floatFromInt(count - count_at_q3)) / quarter,
         .capped = capped,
+        .gas_end = gas,
+        .gas_max = gas_max,
     };
 }
 

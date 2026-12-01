@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor design <file.json> [--no-open]
         \\  origin reactor optimize <file.json> [--no-open]
         \\  origin reactor materials
-        \\  origin reactor civ [mi=ion_mass_in_electrons] [steps=n] [kion=rate]
+        \\  origin reactor civ [mi=ion_mass_in_electrons] [steps=n] [kion=rate] [desorb=0..1] [pump=time] [speed=x]
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
         \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [shear=p] [plate=auto|fixed] [recycle=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
@@ -1555,6 +1555,9 @@ const ReactorArgs = struct {
     civ_mi: f64 = 100,
     civ_steps: usize = 25000,
     civ_k: f64 = 1e-4,
+    civ_desorb: f64 = -1,
+    civ_pump: f64 = 1500,
+    civ_speed: f64 = 0,
     shear_p: f64 = 1,
     plate_auto: bool = true,
     recycle: f64 = 0.5,
@@ -1640,6 +1643,14 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
             if (ra.civ_mi < 16) return error.BadValue;
         } else if (std.mem.eql(u8, k, "steps")) {
             ra.civ_steps = try std.fmt.parseInt(usize, v, 10);
+        } else if (std.mem.eql(u8, k, "desorb")) {
+            ra.civ_desorb = try std.fmt.parseFloat(f64, v);
+            if (ra.civ_desorb < 0 or ra.civ_desorb > 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "speed")) {
+            ra.civ_speed = try std.fmt.parseFloat(f64, v);
+        } else if (std.mem.eql(u8, k, "pump")) {
+            ra.civ_pump = try std.fmt.parseFloat(f64, v);
+            if (ra.civ_pump <= 0) return error.BadValue;
         } else if (std.mem.eql(u8, k, "kion")) {
             ra.civ_k = try std.fmt.parseFloat(f64, v);
         } else if (std.mem.eql(u8, k, "shear")) {
@@ -2304,12 +2315,32 @@ fn reactorFan(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     try writeAndOpen(io, gpa, "reactor-fan.svg", svg, ra.open_it);
 }
 
+fn reactorCivFeedback(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
+    std.debug.print("  gas supply responds: {d:.0}% of it comes from electron heat hitting the plate,\n", .{ra.civ_desorb * 100});
+    std.debug.print("  the rest is fixed recycling; cold walls pump gas out (pump time {d:.0}).\n", .{ra.civ_pump});
+    std.debug.print("  compromises: ions {d:.0}x an electron (real: 3,670x), ionization sped up, 1-D patch\n\n", .{ra.civ_mi});
+    const all = [_]f64{ 5, 10, 30 };
+    const one = [_]f64{ra.civ_speed};
+    const ratios: []const f64 = if (ra.civ_speed > 0) &one else &all;
+    std.debug.print("  {s:>7} {s:>9} {s:>11} {s:>10} {s:>9} {s:>9} {s:>9}\n", .{ "speed", "ionized", "early rate", "late rate", "gas end", "gas max", "end heat" });
+    for (ratios) |rt| {
+        const r = try civ.run(gpa, .{ .ratio = rt, .mass_i = ra.civ_mi, .steps = ra.civ_steps, .k_ion = ra.civ_k, .feedback = true, .desorb = ra.civ_desorb, .pump_time = ra.civ_pump });
+        defer r.deinit(gpa);
+        std.debug.print("  {d:>6.1}x {d:>9} {d:>11.3} {d:>10.3} {d:>8.2}x {d:>8.2}x {d:>8.2}x{s}\n", .{
+            rt, r.ionizations, r.early_rate, r.late_rate, r.gas_end, r.gas_max, r.samples[r.samples.len - 1].te, if (r.capped) "  (hit particle cap)" else "",
+        });
+    }
+    std.debug.print("\n  gas end / max: gas density at the end / highest, vs. starting\n", .{});
+    std.debug.print("  runaway = gas and heat climbing together; settled = gas back near or below 1\n\n", .{});
+}
+
 fn reactorCiv(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     reactorBanner("GAS-SPEED RUNAWAY (particle simulation)");
     std.debug.print("  A small edge patch: gas streams through magnetized plasma at a set speed.\n", .{});
     std.debug.print("  New ions are picked up by the plasma; does their energy heat electrons enough\n", .{});
     std.debug.print("  to keep ionizing more gas?\n\n", .{});
     std.debug.print("  compromises: ions {d:.0}x an electron (real: 3,670x), ionization sped up, 1-D patch\n\n", .{ra.civ_mi});
+    if (ra.civ_desorb >= 0) return reactorCivFeedback(gpa, ra);
     const ratios = [_]f64{ 0.5, 1, 2, 5, 10, 30 };
     std.debug.print("  {s:>7} {s:>9} {s:>11} {s:>10} {s:>9} {s:>10} {s:>9}\n", .{ "speed", "ionized", "early rate", "late rate", "e share", "e per ion", "end heat" });
     for (ratios) |rt| {
