@@ -110,6 +110,10 @@ a margin (above 1 = safe side), not a simulation. It covers sideways bulging vs.
 pressure, fast-ion ripples, plug pressure, and gas ionization at the plate edge. `shear=` sets the spin profile
 (1 = every layer turns together; above 1 the outer layers spin faster, which is what suppresses bulging).
 
+When the spin is capped, `plate=auto` (default) moves the end plate to the strongest field that can still hold
+the spin voltage, keeping the plate as small as possible. Gas made at the plate (`recycle=` share of escaping ions
+that come back as gas) is now a power cost: those atoms are re-ionized and must be spun up to the plate's speed.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

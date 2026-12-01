@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [shear=p] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [shear=p] [plate=auto|fixed] [recycle=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1550,6 +1550,8 @@ const ReactorArgs = struct {
     eplug_kv: f64 = 0,
     spincap: f64 = 0,
     shear_p: f64 = 1,
+    plate_auto: bool = true,
+    recycle: f64 = 0.5,
     barrier: f64 = 0,
     helix_amp: f64 = 0,
     helix_m: u32 = 1,
@@ -1622,6 +1624,11 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "plate")) {
+            ra.plate_auto = std.mem.eql(u8, v, "auto");
+        } else if (std.mem.eql(u8, k, "recycle")) {
+            ra.recycle = try std.fmt.parseFloat(f64, v);
+            if (ra.recycle < 0 or ra.recycle > 1) return error.BadValue;
         } else if (std.mem.eql(u8, k, "shear")) {
             ra.shear_p = try std.fmt.parseFloat(f64, v);
             if (ra.shear_p < 1 or ra.shear_p > 6) return error.BadValue;
@@ -2322,7 +2329,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .cell_len = ra.cell_len,
         .cell_dip = ra.cell_dip,
     };
-    const plate_rep = spin.plate(sim, pp);
+    var plate_rep = spin.plate(sim, pp);
     sim.volts = plate_rep.v_arc;
     // Spin speed cap: experiments found rotation never exceeds the speed at which
     // ripples run along the field (the plasma's own field can't hold it faster).
@@ -2338,6 +2345,17 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
             sim.volts = v_cap;
             spin_capped = true;
         }
+    }
+    // Plate placement: the wider the plate, the faster its edge sweeps through gas.
+    // With the voltage known, put the plate at the strongest field (smallest plate)
+    // that can still hold that voltage without arcing.
+    if (ra.plate_auto and spin_capped) {
+        const r_need = 2 * sim.volts / (pp.gap_field * pp.gap_frac);
+        var bp = b_in * (sim.radius / r_need) * (sim.radius / r_need);
+        bp = std.math.clamp(bp, 0.2, 0.9 * b0 * ra.mirror);
+        sim.b_plate = bp;
+        plate_rep = spin.plate(sim, pp);
+        std.debug.print("  plate placed where the field is {d:.1} T: {d:.0} cm across, holds {d:.0} kV\n", .{ bp, 200 * plate_rep.r_end, plate_rep.v_arc / 1e3 });
     }
 
     if (spin_capped) {
@@ -2423,6 +2441,8 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .plug_power = plug_power,
         .shear_p = ra.shear_p,
         .mirror = ra.mirror,
+        .plate_ratio = b_in / sim.b_plate,
+        .recycle = ra.recycle,
         .blanket_k = ra.blanket_k,
     };
     const rep = plant.evaluate(pl);
@@ -2443,6 +2463,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     std.debug.print("    outside heating needed     {d:>10.1}\n", .{mw(rep.heating_needed)});
     std.debug.print("    spin drive (leaks)         {d:>10.1}\n", .{mw(rep.spin_drive)});
     if (plug_power > 0) std.debug.print("    holding the plugs          {d:>10.1}\n", .{mw(plug_power)});
+    std.debug.print("    spin-up of recycled gas    {d:>10.1}   {d:.0}% of escaping ions come back as gas at the plate\n", .{ mw(rep.recycle_drive), ra.recycle * 100 });
     std.debug.print("    spin drive (gas drag)      {d:>10.1}   gas {e:.0} atoms/m^3, gets {d:.2} mm in\n", .{ mw(rep.gas_drag), ra.gas, rep.gas_depth * 1e3 });
     std.debug.print("    Q (fusion / power put in)  {d:>10.3}\n", .{rep.q_plasma});
     std.debug.print("    gas: only gas at the main plasma's edge counts; end-box gas (cold walls) does not.\n", .{});
@@ -2473,7 +2494,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         std.debug.print("  step 6: stability checklist (rules of thumb; margin above 1 = safe side)\n", .{});
         std.debug.print("    {s:<20} {s:>8}  {s}\n", .{ "check", "margin", "what it compares" });
         for (checks) |c| {
-            const tag: []const u8 = if (c.margin >= 1.5) "ok" else if (c.margin >= 1) "close" else "FAILS";
+            const tag: []const u8 = if (c.soft) "cost" else if (c.margin >= 1.4) "ok" else if (c.margin >= 1) "close" else "FAILS";
             if (std.math.isInf(c.margin)) {
                 std.debug.print("    {s:<20} {s:>8}  {s}\n", .{ c.name, "-", c.note });
             } else {

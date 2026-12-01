@@ -72,6 +72,8 @@ pub const Plant = struct {
     // gas near the edge
     shear_p: f64 = 1, // spin profile (1 = rigid, >1 = outer layers faster)
     mirror: f64 = 5, // squeeze ratio
+    plate_ratio: f64 = 12.5, // middle field / plate field (plate radius^2 / middle radius^2)
+    recycle: f64 = 0.5, // share of escaping ions that bounce off the plate as gas and get re-ionized there
     rf_power: f64 = 0, // W the radio wave puts into the plasma
     plug_power: f64 = 0, // W to hold the electric plugs up
     // Neutral gas at the edge of the MAIN plasma (the long middle section). Gas in
@@ -98,6 +100,7 @@ pub const Report = struct {
     leak_heat: f64,
     spin_drive: f64,
     gas_drag: f64,
+    recycle_drive: f64,
     heating_needed: f64,
     q_plasma: f64,
     edge_speed: f64,
@@ -150,7 +153,13 @@ pub fn evaluate(p: Plant) Report {
     const losses = rad + leak;
     // radio-wave power goes in as heat; it covers (or exceeds) the heating needed
     const heating = @max(@max(0, losses - helium), p.rf_power);
-    const drive = drive_loss + gas + p.plug_power;
+    // Gas made at the plate: escaping ions hit the plate and some come back as
+    // neutral atoms. Plasma near the plate ionizes them and the new ions must be
+    // spun up to the local spin speed, which out at the plate is faster because
+    // the field lines have spread out (radius^2 larger by plate_ratio). This is
+    // the energy cost behind the "gas ionization speed" limit at the plates.
+    const recycle_drive = pairs_lost * p.recycle * spin_energy * p.plate_ratio;
+    const drive = drive_loss + gas + p.plug_power + recycle_drive;
     const q = fusion / (heating + drive);
 
     // blanket: each 14 MeV neutron causes k/(nu (1-k)) splits, nu = 2.5 neutrons per split,
@@ -175,6 +184,7 @@ pub fn evaluate(p: Plant) Report {
         .leak_heat = leak,
         .spin_drive = drive_loss,
         .gas_drag = gas,
+        .recycle_drive = recycle_drive,
         .heating_needed = heating,
         .q_plasma = q,
         .edge_speed = edge_speed,
@@ -279,6 +289,7 @@ pub const Check = struct {
     limit: f64,
     margin: f64, // >1 safe
     note: []const u8,
+    soft: bool = false, // a cost already counted in the power, not a hard limit
 };
 
 pub const StabilityInput = struct {
@@ -330,5 +341,5 @@ pub fn stability(si: StabilityInput, out: *[6]Check) void {
     // 6. Gas ionization at the plate edge (soft). Experiments got ~2x past it once
     // the plasma pulled away from the insulators.
     const civ = @sqrt(2 * 13.6 * e_charge / (2.0 * amu));
-    out[5] = .{ .name = "gas speed at plate", .value = si.plate_edge_speed, .limit = 2 * civ, .margin = 2 * civ / si.plate_edge_speed, .note = "plate-edge speed vs. ~2x gas ionization speed (soft)" };
+    out[5] = .{ .name = "gas speed at plate", .value = si.plate_edge_speed, .limit = 2 * civ, .margin = 2 * civ / si.plate_edge_speed, .note = "past the gas speed; its energy cost is counted as 'spin-up of recycled gas'", .soft = true };
 }
