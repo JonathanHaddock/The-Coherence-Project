@@ -35,6 +35,7 @@ const diffusion2d = @import("reactor/diffusion2d.zig");
 const rdesign = @import("reactor/design.zig");
 const spin = @import("reactor/spin.zig");
 const plant = @import("reactor/plant.zig");
+const civ = @import("reactor/civ.zig");
 const heatmap_svg = @import("visualization/heatmap_svg.zig");
 const reactor_svg = @import("visualization/reactor_svg.zig");
 
@@ -46,6 +47,7 @@ test {
     _ = rdesign;
     _ = spin;
     _ = plant;
+    _ = civ;
     _ = koide;
     _ = projector;
     _ = weak;
@@ -122,6 +124,7 @@ fn help() void {
         \\  origin reactor design <file.json> [--no-open]
         \\  origin reactor optimize <file.json> [--no-open]
         \\  origin reactor materials
+        \\  origin reactor civ [mi=ion_mass_in_electrons] [steps=n] [kion=rate]
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
         \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [shear=p] [plate=auto|fixed] [recycle=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
@@ -1549,6 +1552,9 @@ const ReactorArgs = struct {
     rf_kvm: f64 = 0,
     eplug_kv: f64 = 0,
     spincap: f64 = 0,
+    civ_mi: f64 = 100,
+    civ_steps: usize = 25000,
+    civ_k: f64 = 1e-4,
     shear_p: f64 = 1,
     plate_auto: bool = true,
     recycle: f64 = 0.5,
@@ -1629,6 +1635,13 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "recycle")) {
             ra.recycle = try std.fmt.parseFloat(f64, v);
             if (ra.recycle < 0 or ra.recycle > 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "mi")) {
+            ra.civ_mi = try std.fmt.parseFloat(f64, v);
+            if (ra.civ_mi < 16) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "steps")) {
+            ra.civ_steps = try std.fmt.parseInt(usize, v, 10);
+        } else if (std.mem.eql(u8, k, "kion")) {
+            ra.civ_k = try std.fmt.parseFloat(f64, v);
         } else if (std.mem.eql(u8, k, "shear")) {
             ra.shear_p = try std.fmt.parseFloat(f64, v);
             if (ra.shear_p < 1 or ra.shear_p > 6) return error.BadValue;
@@ -1728,6 +1741,7 @@ fn reactorReport(io: std.Io, gpa: std.mem.Allocator, args: *std.process.Args.Ite
     if (std.mem.eql(u8, ra.sub, "spin")) return reactorSpin(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "fan")) return reactorFan(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "plant")) return reactorPlant(gpa, ra);
+    if (std.mem.eql(u8, ra.sub, "civ")) return reactorCiv(gpa, ra);
     if (std.mem.eql(u8, ra.sub, "lattice")) return reactorLattice(io, gpa, ra);
     if (std.mem.eql(u8, ra.sub, "boron")) return reactorBoron(gpa, ra);
     if (std.mem.eql(u8, ra.sub, "design")) return reactorDesign(io, gpa, ra, false);
@@ -2288,6 +2302,32 @@ fn reactorFan(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     });
     defer gpa.free(svg);
     try writeAndOpen(io, gpa, "reactor-fan.svg", svg, ra.open_it);
+}
+
+fn reactorCiv(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
+    reactorBanner("GAS-SPEED RUNAWAY (particle simulation)");
+    std.debug.print("  A small edge patch: gas streams through magnetized plasma at a set speed.\n", .{});
+    std.debug.print("  New ions are picked up by the plasma; does their energy heat electrons enough\n", .{});
+    std.debug.print("  to keep ionizing more gas?\n\n", .{});
+    std.debug.print("  compromises: ions {d:.0}x an electron (real: 3,670x), ionization sped up, 1-D patch\n\n", .{ra.civ_mi});
+    const ratios = [_]f64{ 0.5, 1, 2, 5, 10, 30 };
+    std.debug.print("  {s:>7} {s:>9} {s:>11} {s:>10} {s:>9} {s:>10} {s:>9}\n", .{ "speed", "ionized", "early rate", "late rate", "e share", "e per ion", "end heat" });
+    for (ratios) |rt| {
+        const r = try civ.run(gpa, .{ .ratio = rt, .mass_i = ra.civ_mi, .steps = ra.civ_steps, .k_ion = ra.civ_k });
+        defer r.deinit(gpa);
+        const share = if (r.injected > 0) r.electron_gain / r.injected else 0;
+        // electron energy each new ion delivers, in ionization energies: above 1, each
+        // new ion pays for more than one more ionization (runaway possible)
+        const per_ion = share * rt * rt;
+        std.debug.print("  {d:>6.1}x {d:>9} {d:>11.3} {d:>10.3} {d:>8.1}% {d:>10.2} {d:>8.2}x{s}\n", .{
+            rt, r.ionizations, r.early_rate, r.late_rate, 100 * share, per_ion, r.samples[r.samples.len - 1].te, if (r.capped) "  (hit particle cap)" else "",
+        });
+    }
+    std.debug.print("\n  speed: gas speed / threshold speed (where a new ion's energy equals the ionization energy)\n", .{});
+    std.debug.print("  rates: ionizations per unit time in the first and last quarter of the run\n", .{});
+    std.debug.print("  electron share: (electron heat gained + energy spent ionizing) / pickup energy delivered\n", .{});
+    std.debug.print("  e per ion: electron energy each new ion delivers, in ionization energies (above 1 = can run away)\n", .{});
+    std.debug.print("  end heat: final electron heat / starting (5 eV)\n\n", .{});
 }
 
 fn mw(w: f64) f64 {

@@ -114,6 +114,15 @@ When the spin is capped, `plate=auto` (default) moves the end plate to the stron
 the spin voltage, keeping the plate as small as possible. Gas made at the plate (`recycle=` share of escaping ions
 that come back as gas) is now a power cost: those atoms are re-ionized and must be spun up to the plate's speed.
 
+### Gas-speed runaway (particle simulation)
+
+`reactor civ` simulates a small patch at the plasma edge particle by particle: gas streams through magnetized
+plasma, fast electrons ionize it, and the new ions are swept into the plasma. The electric field is solved from
+the particles each step. It sweeps gas speed from 0.5x to 30x the threshold and reports whether ionization runs
+away (rate rising over the run) and what share of the new ions' energy ends up in electrons. Compromises: light
+ions (`mi=`, default 100 electron masses), sped-up ionization (`kion=`), one dimension. Results get stronger as
+`mi=` rises toward real deuterium, so treat light-ion runs as a lower bound.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a
