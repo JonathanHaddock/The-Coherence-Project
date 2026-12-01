@@ -127,7 +127,7 @@ fn help() void {
         \\  origin reactor civ [mi=ion_mass_in_electrons] [steps=n] [kion=rate] [desorb=0..1] [pump=time] [speed=x]
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [shear=p] [plate=auto|fixed] [recycle=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [shear=p] [still=0..0.5] [plate=auto|fixed] [recycle=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1559,6 +1559,7 @@ const ReactorArgs = struct {
     civ_pump: f64 = 1500,
     civ_speed: f64 = 0,
     shear_p: f64 = 1,
+    still_frac: f64 = 0,
     plate_auto: bool = true,
     recycle: f64 = 0.5,
     barrier: f64 = 0,
@@ -1633,6 +1634,9 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "still")) {
+            ra.still_frac = try std.fmt.parseFloat(f64, v);
+            if (ra.still_frac < 0 or ra.still_frac > 0.5) return error.BadValue;
         } else if (std.mem.eql(u8, k, "plate")) {
             ra.plate_auto = std.mem.eql(u8, v, "auto");
         } else if (std.mem.eql(u8, k, "recycle")) {
@@ -2410,8 +2414,9 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         const tj0 = tk * 1e3 * plant.e_charge;
         const n0 = ra.beta * b0 * b0 / (2 * plant.mu0) / (2 * tj0);
         const v_ripple = b_in / @sqrt(plant.mu0 * n0 * 2.5 * plant.amu);
-        // edge speed = omega * a = 2 V p / (B a)
-        const v_cap = ra.spincap * v_ripple * b_in * sim.radius / (2 * ra.shear_p);
+        // fastest speed = 2 V p / (B a) * xs^(p - 1/2)
+        const xs = 1 - ra.still_frac;
+        const v_cap = ra.spincap * v_ripple * b_in * sim.radius / (2 * ra.shear_p * std.math.pow(f64, xs, ra.shear_p - 0.5));
         if (v_cap < sim.volts) {
             sim.volts = v_cap;
             spin_capped = true;
@@ -2511,6 +2516,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .rf_power = rf_power,
         .plug_power = plug_power,
         .shear_p = ra.shear_p,
+        .still_frac = ra.still_frac,
         .mirror = ra.mirror,
         .plate_ratio = b_in / sim.b_plate,
         .recycle = ra.recycle,
@@ -2560,7 +2566,8 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     }
     {
         var checks: [6]plant.Check = undefined;
-        const plate_edge = spin.spinRate(sim) * plate_rep.r_end;
+        // fastest plasma meets the plate at the spinning core's edge, spread out by the fan
+        const plate_edge = spin.peakSpeed(sim) * @sqrt(sim.b0 / sim.b_plate);
         plant.stability(.{ .plant = pl, .plate_edge_speed = plate_edge, .plug_pressure_frac = plug_pfrac }, &checks);
         std.debug.print("  step 6: stability checklist (rules of thumb; margin above 1 = safe side)\n", .{});
         std.debug.print("    {s:<20} {s:>8}  {s}\n", .{ "check", "margin", "what it compares" });

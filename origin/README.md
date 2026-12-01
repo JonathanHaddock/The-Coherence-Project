@@ -123,6 +123,11 @@ away (rate rising over the run) and what share of the new ions' energy ends up i
 ions (`mi=`, default 100 electron masses), sped-up ionization (`kion=`), one dimension. Results get stronger as
 `mi=` rises toward real deuterium, so treat light-ion runs as a lower bound.
 
+`desorb=` lets the gas supply respond: that share of the gas comes from electron heat hitting the plate (the rest
+is fixed recycling, pumped by the cold walls). At 30x the threshold, any heat-driven share (even 5%) runs away; at
+10x, 50% stays mild. `reactor plant` now checks the fastest plasma speed at the plate against 10x the threshold.
+`still=` leaves the outermost share of the plasma unspun (outer rings at one voltage).
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

@@ -71,6 +71,7 @@ pub const Plant = struct {
     loss_in_collision_times: f64, // how many collision times an ion lasts
     // gas near the edge
     shear_p: f64 = 1, // spin profile (1 = rigid, >1 = outer layers faster)
+    still_frac: f64 = 0, // outer share of the plasma that does not spin
     mirror: f64 = 5, // squeeze ratio
     plate_ratio: f64 = 12.5, // middle field / plate field (plate radius^2 / middle radius^2)
     recycle: f64 = 0.5, // share of escaping ions that bounce off the plate as gas and get re-ionized there
@@ -132,8 +133,9 @@ pub fn evaluate(p: Plant) Report {
     // spin: rigid rotation omega; average of r^2 over a uniform column is a^2/2
     // spin rate of the outer layer, with the middle field after the plasma pushes it out
     const omega = 2 * p.volts * p.shear_p / (p.b0 * @sqrt(1 - p.beta) * p.radius * p.radius);
-    // average over the column of (spin rate x radius)^2: a^2 omega^2 / (2 shear_p)
-    const spin_energy = m_fuel * omega * omega * p.radius * p.radius / (2 * p.shear_p); // per escaping ion
+    // average over the column of (spin rate x radius)^2: a^2 omega^2 xs^(2p) / (2p)
+    const xs = 1 - p.still_frac;
+    const spin_energy = m_fuel * omega * omega * p.radius * p.radius * std.math.pow(f64, xs, 2 * p.shear_p) / (2 * p.shear_p); // per escaping ion
 
     const pairs_lost = n * vol / tau;
     // ion carries ~2T out; electron carries ~2T plus ~3.5T falling through the wall voltage layer
@@ -142,7 +144,8 @@ pub fn evaluate(p: Plant) Report {
 
     // gas: neutral atoms get ionized within a thin skin; inside that skin fast
     // ions swap with them and the new slow ion must be spun up again.
-    const edge_speed = omega * p.radius;
+    // fastest layer: the outer edge of the spinning core
+    const edge_speed = omega * p.radius * std.math.pow(f64, xs, p.shear_p - 0.5);
     const neutral_speed = 2e4; // m/s, atoms coming off the wall
     const ionize_rate = 3e-14; // m^3/s, electrons knocking electrons off atoms at keV heat
     const swap_xsec = 3e-19; // m^2, fast ion trading places with a neutral
@@ -294,7 +297,7 @@ pub const Check = struct {
 
 pub const StabilityInput = struct {
     plant: Plant,
-    plate_edge_speed: f64, // m/s at the end plate's outer edge
+    plate_edge_speed: f64, // m/s: fastest plasma where it meets the plate
     plug_pressure_frac: f64 = 0, // 0 if no plug
 };
 
@@ -305,8 +308,9 @@ pub fn stability(si: StabilityInput, out: *[6]Check) void {
     const m_fuel = 2.5 * amu;
     const b_in = p.b0 * @sqrt(1 - p.beta);
     const a = p.radius;
-    const omega = r.edge_speed / a;
+    const xs_s = 1 - p.still_frac;
     const u = r.edge_speed;
+    const omega = u / (a * @sqrt(xs_s)); // spin rate of the fastest layer
     const cs = @sqrt(2 * tj / m_fuel);
 
     // 1. Sideways bulging (layers swapping places). Two pushes drive it: pressure
@@ -341,5 +345,8 @@ pub fn stability(si: StabilityInput, out: *[6]Check) void {
     // 6. Gas ionization at the plate edge (soft). Experiments got ~2x past it once
     // the plasma pulled away from the insulators.
     const civ = @sqrt(2 * 13.6 * e_charge / (2.0 * amu));
-    out[5] = .{ .name = "gas speed at plate", .value = si.plate_edge_speed, .limit = 2 * civ, .margin = 2 * civ / si.plate_edge_speed, .note = "past the gas speed; its energy cost is counted as 'spin-up of recycled gas'", .soft = true };
+    // From origin's own particle runs (reactor civ): below ~5x the gas threshold the
+    // runaway does not start; at 10x it is mild; at 30x any heat-driven gas release
+    // runs away. Use 10x as the line.
+    out[5] = .{ .name = "gas runaway at plate", .value = si.plate_edge_speed, .limit = 10 * civ, .margin = 10 * civ / si.plate_edge_speed, .note = "fastest plate speed vs. 10x gas threshold (from reactor civ runs)" };
 }

@@ -74,6 +74,9 @@ pub const Params = struct {
     // shear_p = 1 is rigid spin (every layer turns at the same rate, no shear);
     // above 1 the outer layers spin faster than the inner ones.
     shear_p: f64 = 1,
+    // Still outer layer: the outermost still_frac of the flux (the layers landing on
+    // the plate edge and its insulators) gets no voltage step, so it barely spins.
+    still_frac: f64 = 0,
     eplug_v: f64 = 0,
     eplug_z: f64 = 0.5,
     eplug_w: f64 = 0.25,
@@ -189,10 +192,10 @@ const Fields = struct {
         // Voltage is constant along field lines and grows with the flux enclosed,
         // so E = -(2V / (B0 a^2)) * grad(flux). grad(flux) = (r Bz) r_hat - (r Br) z_hat.
         var c = 2 * f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
-        if (f.p.shear_p != 1) {
+        if (f.p.shear_p != 1 or f.p.still_frac > 0) {
             const r2s = x[0] * x[0] + x[1] * x[1];
             const frac = @max(1e-12, 0.5 * r2s * bzv / (0.5 * f.p.radius * f.p.radius * f.p.b0));
-            c *= f.p.shear_p * std.math.pow(f64, frac, f.p.shear_p - 1);
+            c *= f.p.shear_p * std.math.pow(f64, frac, f.p.shear_p - 1) * stillTaper(f.p, frac);
         }
         const r_br = x[0] * b[0] + x[1] * b[1];
         e.* = .{ -c * x[0] * b[2], -c * x[1] * b[2], c * r_br };
@@ -459,6 +462,24 @@ fn nudge(v: V3, ang: f64, u: f64) V3 {
     return add(scale(v, @cos(ang)), scale(side, speed * @sin(ang)));
 }
 
+/// 1 inside the spinning core, easing to 0 across a thin band into the still layer.
+pub fn stillTaper(p: Params, frac: f64) f64 {
+    if (p.still_frac <= 0) return 1;
+    const xs = 1 - p.still_frac;
+    const band = 0.08;
+    if (frac <= xs - band) return 1;
+    if (frac >= xs) return 0;
+    const u = (frac - (xs - band)) / band;
+    const cv = @cos(0.5 * std.math.pi * u);
+    return cv * cv;
+}
+
+/// Fastest speed anywhere in the middle (m/s): at the outer edge of the spinning core.
+pub fn peakSpeed(p: Params) f64 {
+    const xs = 1 - p.still_frac;
+    return 2 * p.volts * p.shear_p / (p.b0 * p.radius) * std.math.pow(f64, xs, p.shear_p - 0.5);
+}
+
 /// Spin rate of the outermost layer (rad/s).
 pub fn spinRate(p: Params) f64 {
     return 2 * p.volts * p.shear_p / (p.b0 * p.radius * p.radius);
@@ -467,7 +488,7 @@ pub fn spinRate(p: Params) f64 {
 /// Spin rate of the layer passing radius r in the middle.
 pub fn spinRateAt(p: Params, r: f64) f64 {
     const x = r * r / (p.radius * p.radius);
-    return spinRate(p) * std.math.pow(f64, x, p.shear_p - 1);
+    return spinRate(p) * std.math.pow(f64, x, p.shear_p - 1) * stillTaper(p, x);
 }
 
 /// Height of the spin "gravity" hill an ion must climb to reach an end,
