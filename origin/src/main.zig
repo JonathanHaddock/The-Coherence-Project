@@ -1565,6 +1565,8 @@ const ReactorArgs = struct {
     fl_yield: f64 = 0,
     fl_back: f64 = 0,
     fl_steps: usize = 80000,
+    fl_free: bool = false,
+    fl_fine: bool = false,
     shear_p: f64 = 1,
     still_frac: f64 = 0,
     plate_auto: bool = true,
@@ -1666,6 +1668,10 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "backscatter")) {
             ra.fl_back = try std.fmt.parseFloat(f64, v);
             if (ra.fl_back < 0 or ra.fl_back >= 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "fine")) {
+            ra.fl_fine = std.mem.eql(u8, v, "on");
+        } else if (std.mem.eql(u8, k, "freete")) {
+            ra.fl_free = std.mem.eql(u8, v, "on");
         } else if (std.mem.eql(u8, k, "flsteps")) {
             ra.fl_steps = try std.fmt.parseInt(usize, v, 10);
         } else if (std.mem.eql(u8, k, "speed")) {
@@ -2341,15 +2347,26 @@ fn reactorFan(io: std.Io, gpa: std.mem.Allocator, ra: ReactorArgs) !void {
 fn reactorFieldline(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     reactorBanner("ELECTRONS ALONG A FIELD LINE");
     std.debug.print("  middle -> squeeze (4x) -> fan -> plate. Fresh plasma made in the middle at electron heat 1.\n", .{});
-    std.debug.print("  compromises: ions 100x an electron (real: 3,670x), so the 'enough fan' line is ~sqrt(100) = 10x\n", .{});
-    std.debug.print("  here instead of ~43-68x; no collisions (fine for hot plasma); one field line.\n\n", .{});
+    std.debug.print("  compromises: ions {d:.0}x an electron (real: 3,670x), so the 'enough fan' line is ~{d:.0}x\n", .{ ra.civ_mi, @sqrt(ra.civ_mi) });
+    std.debug.print("  middle electron heat: {s}\n", .{if (ra.fl_free) "free (electrons share energy among themselves; can drop)" else "held at the source heat by collisions"});
+    std.debug.print("  (real: ~43-68x); collisions only in the middle; one field line.\n\n", .{});
     std.debug.print("  {s:>9} {s:>6} {s:>6} {s:>10} {s:>10} {s:>10} {s:>12} {s:>9} {s:>10} {s:>12}\n", .{ "expansion", "yield", "back", "drop total", "to squeeze", "in the fan", "energy/pair", "e share", "middle Te", "plate e in" });
     const Case = struct { k: f64, y: f64, b: f64 };
     const sweep = [_]Case{ .{ .k = 1.01, .y = 0, .b = 0 }, .{ .k = 3, .y = 0, .b = 0 }, .{ .k = 10, .y = 0, .b = 0 }, .{ .k = 30, .y = 0, .b = 0 } };
     const one = [_]Case{.{ .k = if (ra.fl_k > 0) ra.fl_k else 30, .y = ra.fl_yield, .b = ra.fl_back }};
     const cases: []const Case = if (ra.fl_k > 0 or ra.fl_yield > 0 or ra.fl_back > 0) &one else &sweep;
     for (cases) |c| {
-        const r = try fieldline.run(gpa, .{ .expansion = c.k, .yield = c.y, .backscatter = c.b, .steps = ra.fl_steps, .print_profile = cases.len == 1 });
+        var fp = fieldline.Params{ .expansion = c.k, .yield = c.y, .backscatter = c.b, .steps = ra.fl_steps, .print_profile = cases.len == 1, .mass_i = ra.civ_mi, .free_te = ra.fl_free };
+        if (ra.fl_fine) {
+            // finer numerics: half the time step, 2.5x the particles, a line half as long
+            fp.dt = 0.1;
+            fp.per_unit = 1000;
+            fp.mid_len = 200;
+            fp.fan_len = 400;
+            fp.source_len = 100;
+            fp.source_rate = 10;
+        }
+        const r = try fieldline.run(gpa, fp);
         std.debug.print("  {d:>8.1}x {d:>6.2} {d:>6.2} {d:>9.2}T {d:>9.2}T {d:>9.2}T {d:>11.2}T {d:>8.0}% {d:>9.2}x {d:>11.1}%\n", .{
             c.k, c.y, c.b, r.drop_total, r.drop_squeeze, r.drop_fan, r.energy_per_pair, 100 * r.electron_share, r.te_mid, 100 * r.secondaries_in,
         });

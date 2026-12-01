@@ -142,6 +142,11 @@ electron heat. The plate can bounce electrons back (`backscatter=`) and knock ou
 4.6 T and 2.85 T in the fan (measured on the Russian machine: 4.6 T and 2.6-3.1 T), 8.8 T per ion-electron pair
 (measured 6.3, theory ~8). Ions are 100 electron masses, so the "enough fan" line is ~10x here instead of ~43-68x.
 
+`mi=` sets the ion mass, `freete=on` lets middle electrons share energy among themselves instead of being held at
+the source heat, and `fine=on` halves the time step and uses 2.5x the particles on a shorter line. Known limit: with
+`freete=on` the scheme still heats electrons numerically (~30% over a 400-mass run even with `fine=on`), so free
+electron heat results are not yet trustworthy; an energy-conserving particle push is needed.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

@@ -50,6 +50,10 @@ pub const Params = struct {
     // electrons get their direction scrambled at nu_e and their energy reset to the
     // source heat at nu_e / 10; ions get direction scrambled at nu_e / 10.
     nu_e: f64 = 0.05,
+    // free_te: collisions share energy among middle electrons (reset to the
+    // electrons' own current heat) instead of resetting to the source heat, so the
+    // middle electron heat can drop if cold plate electrons get in.
+    free_te: bool = false,
     print_profile: bool = false,
 };
 
@@ -161,10 +165,23 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
     var dens_acc: f64 = 0;
 
     const avg_start: usize = @intFromFloat(p.average_from * @as(f64, @floatFromInt(p.steps)));
+    var te_now: f64 = 1;
     const vti = @sqrt(p.t_ion / p.mass_i);
 
     for (0..p.steps) |step| {
         const averaging = step >= avg_start;
+        // ---- current middle electron heat (for free_te)
+        if (p.free_te and step % 50 == 0) {
+            var ke: f64 = 0;
+            var n: f64 = 0;
+            for (els.items) |a| {
+                if (a.s < 0.5 * p.mid_len) {
+                    ke += 0.5 * a.v * a.v + a.mu * g.b(a.s);
+                    n += 1;
+                }
+            }
+            if (n > 10) te_now = ke / n / 1.5;
+        }
         // ---- collisions in the middle
         {
             const zone = 0.5 * p.mid_len;
@@ -180,7 +197,7 @@ pub fn run(gpa: std.mem.Allocator, p: Params) !Result {
                     const x1 = normal(scramble(k, 23));
                     const x2 = normal(scramble(k, 24));
                     const x3 = normal(scramble(k, 25));
-                    energy = 0.5 * (x1 * x1 + x2 * x2 + x3 * x3);
+                    energy = 0.5 * (x1 * x1 + x2 * x2 + x3 * x3) * (if (p.free_te) te_now else 1.0);
                 }
                 const c = 2 * scramble(k, 26) - 1; // new direction: cos of pitch angle, uniform
                 const sp = @sqrt(2 * energy);
