@@ -64,7 +64,8 @@ pub const Plant = struct {
     b0: f64 = 3,
     radius: f64 = 0.3,
     length: f64 = 10,
-    t_kev: f64 = 10, // ions and electrons at the same heat
+    t_kev: f64 = 10, // ion heat
+    te_kev: f64 = 0, // electron heat (0 = same as ions)
     beta: f64 = 0.3, // plasma pressure / magnet pressure (illustrative)
     // spin (from the particle run)
     volts: f64,
@@ -114,13 +115,21 @@ pub const Report = struct {
     electric_recirc: f64,
     electric_net: f64,
     field_inside: f64, // middle field after the plasma pushes it out
+    electron_kev: f64,
+    ion_to_electron: f64, // W ions hand to electrons
+    heat_ions: f64, // W of outside heating ions need
+    heat_electrons: f64, // W electrons need
+    electron_surplus: f64, // W electrons would gain beyond their losses (they'd run hotter)
 };
 
 pub fn evaluate(p: Plant) Report {
     const m_fuel = 2.5 * amu; // average of deuterium and tritium
     const tj = p.t_kev * 1e3 * e_charge;
+    const te_kev = if (p.te_kev > 0) p.te_kev else p.t_kev;
+    const tej = te_kev * 1e3 * e_charge;
     const magnet_pressure = p.b0 * p.b0 / (2 * mu0);
-    const n = p.beta * magnet_pressure / (2 * tj); // ions = electrons = n
+    // pressure = n (ion heat + electron heat); colder electrons allow more density
+    const n = p.beta * magnet_pressure / (tj + tej); // ions = electrons = n
     const vol = std.math.pi * p.radius * p.radius * p.length;
 
     const tau_c = ionCollisionTime(n, p.t_kev, 2.5);
@@ -128,7 +137,7 @@ pub fn evaluate(p: Plant) Report {
 
     const fusion = 0.25 * n * n * dtReactivity(p.t_kev) * 17.59 * mev * vol;
     const helium = fusion * 3.52 / 17.59;
-    const rad = radiation(n, p.t_kev) * vol;
+    const rad = radiation(n, te_kev) * vol;
 
     // spin: rigid rotation omega; average of r^2 over a uniform column is a^2/2
     // spin rate of the outer layer, with the middle field after the plasma pushes it out
@@ -138,8 +147,21 @@ pub fn evaluate(p: Plant) Report {
     const spin_energy = m_fuel * omega * omega * p.radius * p.radius * std.math.pow(f64, xs, 2 * p.shear_p) / (2 * p.shear_p); // per escaping ion
 
     const pairs_lost = n * vol / tau;
-    // ion carries ~2T out; electron carries ~2T plus ~3.5T falling through the wall voltage layer
-    const leak = pairs_lost * 7.5 * tj;
+    // ion carries ~2 T_i out; electron carries ~2 T_e plus ~3.5 T_e falling
+    // through the voltage layer in front of the plate
+    const leak_i = pairs_lost * 2 * tj;
+    const leak_e = pairs_lost * 5.5 * tej;
+    const leak = leak_i + leak_e;
+    // Ions warmer than electrons hand them heat through collisions. Electron
+    // collision time (handbook), stretched by the mass ratio for energy sharing.
+    const te_ev = te_kev * 1e3;
+    const tau_e = 3.44e5 * std.math.pow(f64, te_ev, 1.5) / (n * 1e-6 * 17.0);
+    const tau_eq = tau_e * (2.5 * 1836.15 / 2.0);
+    const p_ei = if (tj > tej) 1.5 * n * vol * (tj - tej) / tau_eq else 0;
+    // Helium from fusion slows mostly on electrons; the share to ions grows with
+    // electron heat (rough: crossover energy ~33 x electron heat vs 3.52 MeV).
+    const e_cross = 33.0 * te_kev;
+    const f_ion = e_cross / (e_cross + 3520.0);
     const drive_loss = pairs_lost * spin_energy;
 
     // gas: neutral atoms get ionized within a thin skin; inside that skin fast
@@ -153,9 +175,13 @@ pub fn evaluate(p: Plant) Report {
     const skin_vol = 2 * std.math.pi * p.radius * p.length * depth;
     const gas = p.gas_density * n * swap_xsec * edge_speed * skin_vol * 0.5 * m_fuel * edge_speed * edge_speed;
 
-    const losses = rad + leak;
+    // Heat each species separately. Ions lose their leak and what they hand to
+    // electrons; electrons lose their leak and radiation, gain from ions.
+    const h_ion = @max(0, leak_i + p_ei - f_ion * helium);
+    const h_e_raw = leak_e + rad - p_ei - (1 - f_ion) * helium;
+    const h_e = @max(0, h_e_raw);
     // radio-wave power goes in as heat; it covers (or exceeds) the heating needed
-    const heating = @max(@max(0, losses - helium), p.rf_power);
+    const heating = @max(h_ion + h_e, p.rf_power);
     // Gas made at the plate: escaping ions hit the plate and some come back as
     // neutral atoms. Plasma near the plate ionizes them and the new ions must be
     // spun up to the local spin speed, which out at the plate is faster because
@@ -192,7 +218,7 @@ pub fn evaluate(p: Plant) Report {
         .q_plasma = q,
         .edge_speed = edge_speed,
         .alfven_speed = p.b0 * @sqrt(1 - p.beta) / @sqrt(mu0 * rho),
-        .sound_speed = @sqrt(2 * tj / m_fuel),
+        .sound_speed = @sqrt((tj + tej) / m_fuel),
         .gas_depth = depth,
         .blanket_mult = mult,
         .heat_total = heat_total,
@@ -200,6 +226,11 @@ pub fn evaluate(p: Plant) Report {
         .electric_recirc = recirc,
         .electric_net = gross - recirc,
         .field_inside = p.b0 * @sqrt(1 - p.beta),
+        .electron_kev = te_kev,
+        .ion_to_electron = p_ei,
+        .heat_ions = h_ion,
+        .heat_electrons = h_e,
+        .electron_surplus = @max(0, -h_e_raw),
     };
 }
 
@@ -264,14 +295,30 @@ pub const PlugCost = struct {
 /// needs barrier_ratio x the main density. The power to keep those hot
 /// electrons hot is NOT counted, so that case is a lower bound.
 pub fn plugCost(n_main: f64, t_kev: f64, plug_volts: f64, plug_field: f64, plug_radius: f64, plug_len: f64, barrier_ratio: f64) PlugCost {
-    const te_ev = t_kev * 1e3;
-    const ratio = if (barrier_ratio > 0) barrier_ratio else @exp(plug_volts / te_ev);
+    return plugCostTe(n_main, t_kev, t_kev, plug_volts, plug_field, plug_radius, plug_len, barrier_ratio);
+}
+
+/// Plug cost with separate electron heat. Simple plug: density piles up as
+/// exp(voltage / electron heat). Thermal-barrier plug (barrier_ratio > 0): plug
+/// density held at barrier_ratio x main, and the voltage comes from electrons in
+/// the plug kept hot (about half the plug voltage) by microwaves; that heating
+/// is counted here: hot electrons are mirror-trapped and leak in about one of
+/// their collision times (stretched ~1.6x by the squeeze).
+pub fn plugCostTe(n_main: f64, t_kev: f64, te_kev: f64, plug_volts: f64, plug_field: f64, plug_radius: f64, plug_len: f64, barrier_ratio: f64) PlugCost {
+    const te_ev = te_kev * 1e3;
+    const ratio = if (barrier_ratio > 0) barrier_ratio else @exp(@min(plug_volts / te_ev, 600));
     const n_p = n_main * ratio;
     const e_ion_kev = plug_volts / 1e3 + 3 * t_kev;
     const tau = ionCollisionTime(n_p, e_ion_kev / 1.5, 2.5);
     const vol = 2 * std.math.pi * plug_radius * plug_radius * plug_len;
-    const power = n_p * vol * e_ion_kev * 1e3 * e_charge / tau;
-    const pressure = n_p * (e_ion_kev / 1.5 + t_kev) * 1e3 * e_charge;
+    var power = n_p * vol * e_ion_kev * 1e3 * e_charge / tau;
+    var pressure = n_p * (e_ion_kev / 1.5 + te_kev) * 1e3 * e_charge;
+    if (barrier_ratio > 0) {
+        const tep_ev = 0.5 * plug_volts;
+        const tau_ep = 1.6 * 3.44e5 * std.math.pow(f64, tep_ev, 1.5) / (n_p * 1e-6 * 17.0);
+        power += n_p * vol * 1.5 * tep_ev * e_charge / tau_ep;
+        pressure += n_p * tep_ev * e_charge;
+    }
     return .{
         .density = n_p,
         .ratio = ratio,
@@ -349,4 +396,21 @@ pub fn stability(si: StabilityInput, out: *[6]Check) void {
     // runaway does not start; at 10x it is mild; at 30x any heat-driven gas release
     // runs away. Use 10x as the line.
     out[5] = .{ .name = "gas runaway at plate", .value = si.plate_edge_speed, .limit = 10 * civ, .margin = 10 * civ / si.plate_edge_speed, .note = "fastest plate speed vs. 10x gas threshold (from reactor civ runs)" };
+}
+
+/// Electron heat where electrons' gains (from ions and helium) match their losses
+/// (leaking with ions, radiation), with no outside electron heating. Returns the
+/// ion heat if electrons would need heating even when as hot as the ions.
+pub fn selfElectronHeat(p: Plant) f64 {
+    var lo: f64 = 0.05;
+    var hi: f64 = p.t_kev;
+    var q = p;
+    q.te_kev = hi;
+    if (evaluate(q).electron_surplus <= 0) return hi;
+    for (0..80) |_| {
+        const mid = 0.5 * (lo + hi);
+        q.te_kev = mid;
+        if (evaluate(q).electron_surplus > 0) lo = mid else hi = mid;
+    }
+    return 0.5 * (lo + hi);
 }

@@ -2581,6 +2581,40 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         }
         std.debug.print("\n", .{});
     }
+    // ---- electron heat sweep (ion confinement from the run above stays the same)
+    if (ra.eplug_kv > 0) {
+        std.debug.print("  step 7: electrons colder than ions (real straight machines: ~1 keV so far)\n", .{});
+        std.debug.print("    {s:>6} {s:>9} {s:>8} {s:>8} {s:>9} {s:>18} {s:>7} {s:>8}\n", .{ "e heat", "density", "fusion", "ion->e", "heating", "plug", "Q", "net" });
+        const te_self = plant.selfElectronHeat(pl);
+        const tes = [_]f64{ 1, 2, 5, 10, te_self, tk };
+        const bp = spin.plugField(sim);
+        const rp = sim.radius * @sqrt(sim.b0 / bp);
+        for (tes) |te| {
+            var q = pl;
+            q.te_kev = te;
+            q.plug_power = 0;
+            const r0 = plant.evaluate(q);
+            const simple = plant.plugCostTe(r0.density, tk, te, ra.eplug_kv * 1e3, bp, rp, 2 * sim.eplug_w, 0);
+            const barrier = plant.plugCostTe(r0.density, tk, te, ra.eplug_kv * 1e3, bp, rp, 2 * sim.eplug_w, 1);
+            const use_simple = simple.pressure_frac < 0.5 and simple.power < barrier.power;
+            const pc = if (use_simple) simple else barrier;
+            q.plug_power = pc.power;
+            const rr = plant.evaluate(q);
+            var buf: [32]u8 = undefined;
+            const plug_txt = std.fmt.bufPrint(&buf, "{s} {d:.1} MW", .{ if (use_simple) "simple" else "barrier", pc.power / 1e6 }) catch "?";
+            std.debug.print("    {d:>4.0}keV {e:>9.2} {d:>7.1}M {d:>7.1}M {d:>8.1}M {s:>18} {d:>7.3} {d:>7.1}M{s}\n", .{
+                te, rr.density, mw(rr.fusion), mw(rr.ion_to_electron), mw(rr.heating_needed), plug_txt, rr.q_plasma, mw(rr.electric_net),
+                if (rr.electron_surplus > 0) "  (electrons self-heat past this)" else "",
+            });
+        }
+        std.debug.print("    M = MW. Ion heat stays {d:.0} keV; colder electrons mean more density at the same pressure,\n    but they drain heat from the ions and can't hold a simple plug's voltage.\n", .{tk});
+        std.debug.print("    Left alone, electrons settle at {d:.1} keV: what they get from ions and helium balances\n    what they lose leaking out with the ions.\n", .{te_self});
+        // Cold electrons boiled off the plate stream back in along the field lines and
+        // cool the plasma. Field lines spreading out a lot before the plate (end field /
+        // plate field above ~ sqrt(ion mass / electron mass) ~ 68) shut that off.
+        const expansion = b0 * ra.mirror / sim.b_plate;
+        std.debug.print("    plate expansion (squeeze field / plate field): {d:.1}  vs ~68 needed to keep plate electrons out ({s})\n\n", .{ expansion, if (expansion >= 68) "ok" else "FAILS: plate electrons will cool the plasma" });
+    }
     std.debug.print("  Still not modelled: instabilities (only the speed checks above), the plasma's\n  own field self-consistently, tritium supply, magnet and material damage.\n\n", .{});
 }
 

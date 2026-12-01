@@ -128,6 +128,11 @@ is fixed recycling, pumped by the cold walls). At 30x the threshold, any heat-dr
 10x, 50% stays mild. `reactor plant` now checks the fastest plasma speed at the plate against 10x the threshold.
 `still=` leaves the outermost share of the plasma unspun (outer rings at one voltage).
 
+Electron heat is now its own number. `reactor plant` (with a plug) ends with an electron sweep: density at fixed
+pressure, heat ions hand to electrons, plug cost at each electron heat (simple plug, or a thermal-barrier plug
+whose microwave-heated electrons are now counted), the electron heat the plasma settles at on its own, and a
+check that field lines spread out enough before the plate (~68x) to keep cold plate electrons from streaming in.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a
