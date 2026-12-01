@@ -1,0 +1,36 @@
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+========================================
+          ELECTRONS ALONG A FIELD LINE
+========================================
+
+  middle -> squeeze (4x) -> fan -> plate. Fresh plasma made in the middle at electron heat 1.
+  compromises: ions 100x an electron (real: 3,670x), so the 'enough fan' line is ~sqrt(100) = 10x
+  here instead of ~43-68x; no collisions (fine for hot plasma); one field line.
+
+  expansion  yield   back drop total to squeeze in the fan  energy/pair   e share  middle Te   plate e in
+     s     field   phi(T)    n_ion     n_e
+      0   1.000    -0.00    0.7783    0.7792
+    100   1.439     0.11    0.7359    0.7365
+    200   2.500     0.99    0.3166    0.3182
+    300   3.561     1.25    0.2729    0.2709
+    400   4.000     1.72    0.2093    0.2059
+    500   3.998     2.15    0.1728    0.1719
+    600   3.994     2.50    0.1442    0.1527
+    700   3.988     2.85    0.1309    0.1341
+    800   3.980     3.17    0.1326    0.1308
+    900   3.973     3.50    0.1249    0.1295
+   1000   3.966     3.85    0.1038    0.0989
+   1100   3.962     4.19    0.1020    0.1013
+   1200   3.960     5.08    0.0935    0.1015
+       1.0x   1.20   0.00      5.08T      1.72T      3.37T       12.48T       32%      1.00x         9.6%
+
+  drops: voltage fall from the middle, in units of source electron heat (T)
+  energy/pair: energy reaching the plate per ion that arrives (ion + its electrons)
+  plate e in: share of knocked-out plate electrons that get back into the middle
+  measured on the Russian machine (strong fan): 6.3 T per pair; 4.6 T total drop; 2.6-3.1 T in the fan
+

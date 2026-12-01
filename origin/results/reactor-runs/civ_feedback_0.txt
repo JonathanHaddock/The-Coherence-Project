@@ -1,0 +1,28 @@
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+========================================
+          GAS-SPEED RUNAWAY (particle simulation)
+========================================
+
+  A small edge patch: gas streams through magnetized plasma at a set speed.
+  New ions are picked up by the plasma; does their energy heat electrons enough
+  to keep ionizing more gas?
+
+  compromises: ions 400x an electron (real: 3,670x), ionization sped up, 1-D patch
+
+  gas supply responds: 0% of it comes from electron heat hitting the plate,
+  the rest is fixed recycling; cold walls pump gas out (pump time 1500).
+  compromises: ions 400x an electron (real: 3,670x), ionization sped up, 1-D patch
+
+    speed   ionized  early rate  late rate   gas end   gas max  end heat
+     5.0x      4959       0.833      0.849     1.00x     1.00x     0.98x
+    10.0x      7790       0.933      1.929     0.99x     1.00x     1.76x
+    30.0x     74310       2.134     20.697     0.93x     1.00x    65.61x
+
+  gas end / max: gas density at the end / highest, vs. starting
+  runaway = gas and heat climbing together; settled = gas back near or below 1
+

@@ -1,0 +1,86 @@
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+========================================
+          HYBRID PLANT: POWER BOOKKEEPING
+========================================
+
+  step 1: particle run (spin voltage capped by the spin speed limit: 5 kV; plate could hold 1594 kV)
+          spin hill at half radius: 0.0 keV vs ion heat 20 keV
+          middle field 2.51 T after the plasma pushes it out (was 3.0 T)
+          electric plug 40 kV (2.0x the ion heat), 0.5 m past each squeeze, field there 12.8 T
+          to hold it: plug plasma 7.4x denser than the main plasma, pressure 26% of its magnet's
+          power to hold both plugs: 40.6 MW (simple plug, no thermal barrier)
+          ions last 16.6 collision times once the first rush is over
+
+  where the losses come from (starting distance from the centre line):
+     0.0- 3.6 cm  lost   0%  
+     3.6- 7.2 cm  lost  19%  ########
+     7.2-10.8 cm  lost   9%  ####
+    10.8-14.4 cm  lost  12%  #####
+    14.4-18.0 cm  lost  13%  #####
+
+  step 2: the plasma
+    density            1.68e20 ions/m^3  (pressure 30% of the magnet's)
+    volume             2.83 m^3
+    collision time     32.80 ms
+    ions held for      545.5 ms
+    distance an ion flies between collisions (real): 28816 m
+
+  step 3: power (MW)
+    fusion out                       24.2
+      stays in as helium heat         4.9
+    lost to leaks                    20.9
+    lost to radiation                 0.2
+    outside heating needed           16.2
+    spin drive (leaks)                0.0
+    holding the plugs                40.6
+    spin-up of recycled gas           0.0   50% of escaping ions come back as gas at the plate
+    spin drive (gas drag)             0.0   gas 5e12 atoms/m^3, gets 3.98 mm in
+    Q (fusion / power put in)       0.426
+    gas: only gas at the main plasma's edge counts; end-box gas (cold walls) does not.
+    main-edge gas allowed for drag under 10% of fusion: 5.9e17 atoms/m^3
+
+  step 4: spin speed checks
+    edge speed         81 km/s
+    vs. ripple speed   0.03x  (above ~1, the spin outruns the field's ability to hold it)
+    vs. sound speed    0.1x  (several x is the target for a tall hill)
+
+  step 5: the whole plant (MW)
+    blanket (k = 0.70) multiplies neutron energy 14.6x
+    total heat                      288.5
+    electricity made                113.5
+    electricity fed back in          81.2
+    net to the grid                  32.3
+
+  Break even needs ions held ~6 collision times; this design gets 16.6 (0x short).
+
+  step 6: stability checklist (rules of thumb; margin above 1 = safe side)
+    check                  margin  what it compares
+    sideways bulging         2.30  ok     layer speed difference vs. how fast bulges grow (1/s)
+    spin speed              33.33  ok     edge speed vs. ripple speed along the field (m/s)
+    plasma pressure          2.00  ok     plasma / magnet pressure; 0.6 held in experiments
+    fast-ion ripples         2.14  ok     plasma radius in ion orbits; risk grows above ~50 (rough)
+    plug pressure            1.90  ok     plug plasma / magnet pressure
+    gas runaway at plate     1.27  close  fastest plate speed vs. 10x gas threshold (from reactor civ runs)
+
+  step 7: electrons colder than ions (real straight machines: ~1 keV so far)
+    e heat   density   fusion   ion->e   heating               plug       Q      net
+       1keV   3.19e20    87.9M   896.2M    916.2M   barrier 298.6 MW   0.072 -1355.7M  (electrons self-heat past this)
+       2keV   3.05e20    80.1M   273.5M    291.6M   barrier 272.1 MW   0.142  -457.7M  (electrons self-heat past this)
+       5keV   2.68e20    62.1M    44.7M     58.4M   barrier 210.7 MW   0.231  -111.6M  (electrons self-heat past this)
+      10keV   2.24e20    43.1M     7.3M     16.5M   barrier 146.3 MW   0.265   -39.0M  (electrons self-heat past this)
+      20keV   1.68e20    24.2M     0.0M     16.2M     simple 40.6 MW   0.426    32.3M
+      20keV   1.68e20    24.2M     0.0M     16.2M     simple 40.6 MW   0.426    32.3M
+    M = MW. Ion heat stays 20 keV; colder electrons mean more density at the same pressure,
+    but they drain heat from the ions and can't hold a simple plug's voltage.
+    Left alone, electrons settle at 20.0 keV: what they get from ions and helium balances
+    what they lose leaking out with the ions.
+    plate expansion (squeeze field / plate field): 75.0  vs ~68 needed to keep plate electrons out (ok)
+
+  Still not modelled: instabilities (only the speed checks above), the plasma's
+  own field self-consistently, tritium supply, magnet and material damage.
+

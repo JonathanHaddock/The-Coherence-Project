@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600" font-family="Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#fcfcfb"/>
+<text x="24" y="36" fill="#1f1f1e" font-size="20" font-weight="bold">Spin hill the end plate allows, vs. how hard the ends are squeezed</text>
+<text x="24" y="60" fill="#6b6a64" font-size="13">hill at half radius; arc limit from gap insulation, gas limit from neutral gas near the plate</text>
+<line x1="90.0" y1="520.0" x2="960.0" y2="520.0" stroke="#e6e5e0"/>
+<text x="82.0" y="524.0" fill="#6b6a64" font-size="12" text-anchor="end">0</text>
+<line x1="90.0" y1="448.3" x2="960.0" y2="448.3" stroke="#e6e5e0"/>
+<text x="82.0" y="452.3" fill="#6b6a64" font-size="12" text-anchor="end">1</text>
+<line x1="90.0" y1="376.7" x2="960.0" y2="376.7" stroke="#e6e5e0"/>
+<text x="82.0" y="380.7" fill="#6b6a64" font-size="12" text-anchor="end">2</text>
+<line x1="90.0" y1="305.0" x2="960.0" y2="305.0" stroke="#e6e5e0"/>
+<text x="82.0" y="309.0" fill="#6b6a64" font-size="12" text-anchor="end">3</text>
+<line x1="90.0" y1="233.3" x2="960.0" y2="233.3" stroke="#e6e5e0"/>
+<text x="82.0" y="237.3" fill="#6b6a64" font-size="12" text-anchor="end">4</text>
+<line x1="90.0" y1="161.7" x2="960.0" y2="161.7" stroke="#e6e5e0"/>
+<text x="82.0" y="165.7" fill="#6b6a64" font-size="12" text-anchor="end">5</text>
+<line x1="90.0" y1="90.0" x2="960.0" y2="90.0" stroke="#e6e5e0"/>
+<text x="82.0" y="94.0" fill="#6b6a64" font-size="12" text-anchor="end">6</text>
+<line x1="163.7" y1="520.0" x2="163.7" y2="525.0" stroke="#6b6a64"/>
+<text x="163.7" y="540.0" fill="#6b6a64" font-size="12" text-anchor="middle">2</text>
+<line x1="360.3" y1="520.0" x2="360.3" y2="525.0" stroke="#6b6a64"/>
+<text x="360.3" y="540.0" fill="#6b6a64" font-size="12" text-anchor="middle">4</text>
+<line x1="556.9" y1="520.0" x2="556.9" y2="525.0" stroke="#6b6a64"/>
+<text x="556.9" y="540.0" fill="#6b6a64" font-size="12" text-anchor="middle">6</text>
+<line x1="753.6" y1="520.0" x2="753.6" y2="525.0" stroke="#6b6a64"/>
+<text x="753.6" y="540.0" fill="#6b6a64" font-size="12" text-anchor="middle">8</text>
+<line x1="950.2" y1="520.0" x2="950.2" y2="525.0" stroke="#6b6a64"/>
+<text x="950.2" y="540.0" fill="#6b6a64" font-size="12" text-anchor="middle">10</text>
+<line x1="90" y1="520" x2="960" y2="520" stroke="#6b6a64"/>
+<text x="525.0" y="570.0" fill="#1f1f1e" font-size="13" text-anchor="middle">end squeeze (end field / middle field)</text>
+<text transform="translate(28 305.0) rotate(-90)" fill="#1f1f1e" font-size="13" text-anchor="middle">hill (keV)</text>
+<polyline fill="none" stroke="#2a78d6" stroke-width="2.2" points="90.0,250.8 104.7,176.6 119.5,134.8 134.2,112.5 149.0,102.1 163.7,99.4 178.5,101.4 193.2,106.5 208.0,113.5 222.7,121.8 237.5,130.6 252.2,139.9 266.9,149.2 281.7,158.5 296.4,167.7 311.2,176.6 325.9,185.3 340.7,193.7 355.4,201.9 370.2,209.7 384.9,217.3 399.7,224.5 414.4,231.5 429.2,238.2 443.9,244.6 458.6,250.8 473.4,256.7 488.1,262.4 502.9,267.9 517.6,273.2 532.4,278.3 547.1,283.2 561.9,287.9 576.6,292.4 591.4,296.8 606.1,301.0 620.8,305.0 635.6,309.0 650.3,312.7 665.1,316.4 679.8,319.9 694.6,323.4 709.3,326.7 724.1,329.9 738.8,333.0 753.6,336.0 768.3,338.9 783.1,341.7 797.8,344.4 812.5,347.1 827.3,349.7 842.0,352.2 856.8,354.6 871.5,357.0 886.3,359.3 901.0,361.5 915.8,363.7 930.5,365.8 945.3,367.9 960.0,369.9 "/>
+<rect x="600.0" y="72.0" width="14" height="4" fill="#2a78d6"/>
+<text x="620.0" y="76.0" fill="#1f1f1e" font-size="13">at arc limit</text>
+<polyline fill="none" stroke="#eb6834" stroke-width="2.2" points="90.0,519.9 104.7,519.9 119.5,519.9 134.2,519.8 149.0,519.8 163.7,519.8 178.5,519.7 193.2,519.7 208.0,519.6 222.7,519.6 237.5,519.6 252.2,519.5 266.9,519.5 281.7,519.5 296.4,519.4 311.2,519.4 325.9,519.4 340.7,519.3 355.4,519.3 370.2,519.2 384.9,519.2 399.7,519.2 414.4,519.1 429.2,519.1 443.9,519.1 458.6,519.0 473.4,519.0 488.1,519.0 502.9,518.9 517.6,518.9 532.4,518.8 547.1,518.8 561.9,518.8 576.6,518.7 591.4,518.7 606.1,518.7 620.8,518.6 635.6,518.6 650.3,518.6 665.1,518.5 679.8,518.5 694.6,518.4 709.3,518.4 724.1,518.4 738.8,518.3 753.6,518.3 768.3,518.3 783.1,518.2 797.8,518.2 812.5,518.1 827.3,518.1 842.0,518.1 856.8,518.0 871.5,518.0 886.3,518.0 901.0,517.9 915.8,517.9 930.5,517.9 945.3,517.8 960.0,517.8 "/>
+<rect x="780.0" y="72.0" width="14" height="4" fill="#eb6834"/>
+<text x="800.0" y="76.0" fill="#1f1f1e" font-size="13">at gas limit</text>
+</svg>
