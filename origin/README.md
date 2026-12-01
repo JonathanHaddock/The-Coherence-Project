@@ -105,6 +105,11 @@ whatever way they move. Its holding power is estimated for a simple plug (densit
 experiments found rotation never beats that speed. Gas now counts only at the main plasma's edge (`gas=`), not in
 the cold end boxes.
 
+`reactor plant` now ends with a stability checklist: rules of thumb from experiments and theory, each reported as
+a margin (above 1 = safe side), not a simulation. It covers sideways bulging vs. spin shear, spin speed, plasma
+pressure, fast-ion ripples, plug pressure, and gas ionization at the plate edge. `shear=` sets the spin profile
+(1 = every layer turns together; above 1 the outer layers spin faster, which is what suppresses bulging).
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

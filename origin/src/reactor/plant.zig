@@ -70,6 +70,8 @@ pub const Plant = struct {
     volts: f64,
     loss_in_collision_times: f64, // how many collision times an ion lasts
     // gas near the edge
+    shear_p: f64 = 1, // spin profile (1 = rigid, >1 = outer layers faster)
+    mirror: f64 = 5, // squeeze ratio
     rf_power: f64 = 0, // W the radio wave puts into the plasma
     plug_power: f64 = 0, // W to hold the electric plugs up
     // Neutral gas at the edge of the MAIN plasma (the long middle section). Gas in
@@ -125,8 +127,10 @@ pub fn evaluate(p: Plant) Report {
     const rad = radiation(n, p.t_kev) * vol;
 
     // spin: rigid rotation omega; average of r^2 over a uniform column is a^2/2
-    const omega = 2 * p.volts / (p.b0 * @sqrt(1 - p.beta) * p.radius * p.radius); // middle field after the plasma pushes it out
-    const spin_energy = m_fuel * omega * omega * 0.5 * p.radius * p.radius; // per escaping ion (angular momentum carried off)
+    // spin rate of the outer layer, with the middle field after the plasma pushes it out
+    const omega = 2 * p.volts * p.shear_p / (p.b0 * @sqrt(1 - p.beta) * p.radius * p.radius);
+    // average over the column of (spin rate x radius)^2: a^2 omega^2 / (2 shear_p)
+    const spin_energy = m_fuel * omega * omega * p.radius * p.radius / (2 * p.shear_p); // per escaping ion
 
     const pairs_lost = n * vol / tau;
     // ion carries ~2T out; electron carries ~2T plus ~3.5T falling through the wall voltage layer
@@ -262,4 +266,69 @@ pub fn plugCost(n_main: f64, t_kev: f64, plug_volts: f64, plug_field: f64, plug_
         .power = power,
         .volume = vol,
     };
+}
+
+// ------------------------------------------------------------ stability checklist
+//
+// Rules of thumb from experiments and theory, reported as margins (how far from
+// each limit), not as a simulation. "margin" > 1 means on the safe side.
+
+pub const Check = struct {
+    name: []const u8,
+    value: f64,
+    limit: f64,
+    margin: f64, // >1 safe
+    note: []const u8,
+};
+
+pub const StabilityInput = struct {
+    plant: Plant,
+    plate_edge_speed: f64, // m/s at the end plate's outer edge
+    plug_pressure_frac: f64 = 0, // 0 if no plug
+};
+
+pub fn stability(si: StabilityInput, out: *[6]Check) void {
+    const p = si.plant;
+    const r = evaluate(p);
+    const tj = p.t_kev * 1e3 * e_charge;
+    const m_fuel = 2.5 * amu;
+    const b_in = p.b0 * @sqrt(1 - p.beta);
+    const a = p.radius;
+    const omega = r.edge_speed / a;
+    const u = r.edge_speed;
+    const cs = @sqrt(2 * tj / m_fuel);
+
+    // 1. Sideways bulging (layers swapping places). Two pushes drive it: pressure
+    // against outward-curving field lines, and the spin flinging plasma outward.
+    // Field-line curvature at the edge of the middle: a (R-1) (pi/L)^2.
+    const k = std.math.pi / p.length;
+    const curv = a * (p.mirror - 1) * k * k;
+    const lp = 0.5 * a; // how quickly pressure falls toward the edge
+    const growth = @sqrt(cs * cs * curv / lp + u * u / (a * lp));
+    const shear = @abs(2 * (p.shear_p - 1) * omega); // r d(omega)/dr at the edge
+    out[0] = .{ .name = "sideways bulging", .value = shear, .limit = growth, .margin = shear / growth, .note = "layer speed difference vs. how fast bulges grow (1/s)" };
+
+    // 2. Spin speed: experiments never got the spin past the ripple speed.
+    out[1] = .{ .name = "spin speed", .value = u, .limit = r.alfven_speed, .margin = r.alfven_speed / u, .note = "edge speed vs. ripple speed along the field (m/s)" };
+
+    // 3. Pressure: plasma pushing the field aside. A large Russian machine held 0.6 stably.
+    out[2] = .{ .name = "plasma pressure", .value = p.beta, .limit = 0.6, .margin = 0.6 / p.beta, .note = "plasma / magnet pressure; 0.6 held in experiments" };
+
+    // 4. Fast-ion ripples: driven by a lopsided ion mix in big plasmas (radius many
+    // ion orbits across). A plugged middle keeps the mix even, which helps.
+    const orbit = m_fuel * cs / (e_charge * b_in);
+    const size = a / orbit;
+    out[3] = .{ .name = "fast-ion ripples", .value = size, .limit = 50, .margin = 50 / size, .note = "plasma radius in ion orbits; risk grows above ~50 (rough)" };
+
+    // 5. Plug pressure vs its magnet.
+    if (si.plug_pressure_frac > 0) {
+        out[4] = .{ .name = "plug pressure", .value = si.plug_pressure_frac, .limit = 0.5, .margin = 0.5 / si.plug_pressure_frac, .note = "plug plasma / magnet pressure" };
+    } else {
+        out[4] = .{ .name = "plug pressure", .value = 0, .limit = 0.5, .margin = std.math.inf(f64), .note = "no plug" };
+    }
+
+    // 6. Gas ionization at the plate edge (soft). Experiments got ~2x past it once
+    // the plasma pulled away from the insulators.
+    const civ = @sqrt(2 * 13.6 * e_charge / (2.0 * amu));
+    out[5] = .{ .name = "gas speed at plate", .value = si.plate_edge_speed, .limit = 2 * civ, .margin = 2 * civ / si.plate_edge_speed, .note = "plate-edge speed vs. ~2x gas ionization speed (soft)" };
 }

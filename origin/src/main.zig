@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [shear=p] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1549,6 +1549,7 @@ const ReactorArgs = struct {
     rf_kvm: f64 = 0,
     eplug_kv: f64 = 0,
     spincap: f64 = 0,
+    shear_p: f64 = 1,
     barrier: f64 = 0,
     helix_amp: f64 = 0,
     helix_m: u32 = 1,
@@ -1621,6 +1622,9 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "shear")) {
+            ra.shear_p = try std.fmt.parseFloat(f64, v);
+            if (ra.shear_p < 1 or ra.shear_p > 6) return error.BadValue;
         } else if (std.mem.eql(u8, k, "spincap")) {
             ra.spincap = try std.fmt.parseFloat(f64, v);
             if (ra.spincap < 0 or ra.spincap > 2) return error.BadValue;
@@ -2306,6 +2310,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .plug_t = ra.plug_t,
         .ring_r = ra.ring_cm / 100,
         .gate_t = ra.gate_t,
+        .shear_p = ra.shear_p,
         .rf_e = ra.rf_kvm * 1e3,
         .eplug_v = ra.eplug_kv * 1e3,
         .helix_amp = ra.helix_amp,
@@ -2327,8 +2332,8 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         const tj0 = tk * 1e3 * plant.e_charge;
         const n0 = ra.beta * b0 * b0 / (2 * plant.mu0) / (2 * tj0);
         const v_ripple = b_in / @sqrt(plant.mu0 * n0 * 2.5 * plant.amu);
-        // edge speed = omega * a = 2V / (B a)
-        const v_cap = ra.spincap * v_ripple * b_in * sim.radius / 2;
+        // edge speed = omega * a = 2 V p / (B a)
+        const v_cap = ra.spincap * v_ripple * b_in * sim.radius / (2 * ra.shear_p);
         if (v_cap < sim.volts) {
             sim.volts = v_cap;
             spin_capped = true;
@@ -2356,6 +2361,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         std.debug.print("          helical squeeze: {d}-lobe corkscrew, {d:.2} m twist, ripple {d:.0}% of the pocket field, hand {d:.0}\n", .{ ra.helix_m, ra.helix_lambda, ra.helix_amp * 100, ra.helix_sign });
         std.debug.print("          corkscrew seen by the spinning plasma moves at {d:.0} km/s (ions ~{d:.0} km/s)\n", .{ pattern / 1e3, @sqrt(tk * 1e3 * plant.e_charge / (2 * plant.amu)) / 1e3 });
     }
+    var plug_pfrac: f64 = 0;
     var plug_power: f64 = 0;
     if (ra.eplug_kv > 0) {
         const tj = tk * 1e3 * plant.e_charge;
@@ -2364,6 +2370,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         const rp = sim.radius * @sqrt(sim.b0 / bp);
         const pc = plant.plugCost(n_real, tk, ra.eplug_kv * 1e3, bp, rp, 2 * sim.eplug_w, ra.barrier);
         plug_power = pc.power;
+        plug_pfrac = pc.pressure_frac;
         std.debug.print("          electric plug {d:.0} kV ({d:.1}x the ion heat), {d:.1} m past each squeeze, field there {d:.1} T\n", .{ ra.eplug_kv, ra.eplug_kv / tk, sim.eplug_z, bp });
         std.debug.print("          to hold it: plug plasma {d:.1}x denser than the main plasma, pressure {d:.0}% of its magnet's\n", .{ pc.ratio, 100 * pc.pressure_frac });
         if (ra.barrier > 0) {
@@ -2414,6 +2421,8 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .gas_density = ra.gas,
         .rf_power = rf_power,
         .plug_power = plug_power,
+        .shear_p = ra.shear_p,
+        .mirror = ra.mirror,
         .blanket_k = ra.blanket_k,
     };
     const rep = plant.evaluate(pl);
@@ -2456,6 +2465,22 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         std.debug.print("  Even perfect confinement doesn't break even with these settings (gas drag or radiation too high).\n\n", .{});
     } else {
         std.debug.print("  Break even needs ions held ~{d:.0} collision times; this design gets {d:.1} ({d:.0}x short).\n\n", .{ need, held, need / held });
+    }
+    {
+        var checks: [6]plant.Check = undefined;
+        const plate_edge = spin.spinRate(sim) * plate_rep.r_end;
+        plant.stability(.{ .plant = pl, .plate_edge_speed = plate_edge, .plug_pressure_frac = plug_pfrac }, &checks);
+        std.debug.print("  step 6: stability checklist (rules of thumb; margin above 1 = safe side)\n", .{});
+        std.debug.print("    {s:<20} {s:>8}  {s}\n", .{ "check", "margin", "what it compares" });
+        for (checks) |c| {
+            const tag: []const u8 = if (c.margin >= 1.5) "ok" else if (c.margin >= 1) "close" else "FAILS";
+            if (std.math.isInf(c.margin)) {
+                std.debug.print("    {s:<20} {s:>8}  {s}\n", .{ c.name, "-", c.note });
+            } else {
+                std.debug.print("    {s:<20} {d:>8.2}  {s:<6} {s}\n", .{ c.name, c.margin, tag, c.note });
+            }
+        }
+        std.debug.print("\n", .{});
     }
     std.debug.print("  Still not modelled: instabilities (only the speed checks above), the plasma's\n  own field self-consistently, tritium supply, magnet and material damage.\n\n", .{});
 }

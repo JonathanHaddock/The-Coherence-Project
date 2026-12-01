@@ -70,6 +70,10 @@ pub const Params = struct {
     // Electric plug: a positive voltage bump just past each squeeze that pushes
     // ions back along the field, whatever direction they are moving. eplug_v is
     // the bump height (volts), centred eplug_z metres past the squeeze, eplug_w wide.
+    // Spin shear: the voltage on field line with flux psi goes as (psi/psi_edge)^shear_p.
+    // shear_p = 1 is rigid spin (every layer turns at the same rate, no shear);
+    // above 1 the outer layers spin faster than the inner ones.
+    shear_p: f64 = 1,
     eplug_v: f64 = 0,
     eplug_z: f64 = 0.5,
     eplug_w: f64 = 0.25,
@@ -184,7 +188,12 @@ const Fields = struct {
         if (f.p.helix_amp > 0 and f.p.cells > 0) helixAdd(f.p, x, b);
         // Voltage is constant along field lines and grows with the flux enclosed,
         // so E = -(2V / (B0 a^2)) * grad(flux). grad(flux) = (r Bz) r_hat - (r Br) z_hat.
-        const c = 2 * f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
+        var c = 2 * f.p.volts / (f.p.b0 * f.p.radius * f.p.radius);
+        if (f.p.shear_p != 1) {
+            const r2s = x[0] * x[0] + x[1] * x[1];
+            const frac = @max(1e-12, 0.5 * r2s * bzv / (0.5 * f.p.radius * f.p.radius * f.p.b0));
+            c *= f.p.shear_p * std.math.pow(f64, frac, f.p.shear_p - 1);
+        }
         const r_br = x[0] * b[0] + x[1] * b[1];
         e.* = .{ -c * x[0] * b[2], -c * x[1] * b[2], c * r_br };
         if (f.p.gate_t > 0 or f.p.helix_amp > 0) {
@@ -450,14 +459,21 @@ fn nudge(v: V3, ang: f64, u: f64) V3 {
     return add(scale(v, @cos(ang)), scale(side, speed * @sin(ang)));
 }
 
+/// Spin rate of the outermost layer (rad/s).
 pub fn spinRate(p: Params) f64 {
-    return 2 * p.volts / (p.b0 * p.radius * p.radius);
+    return 2 * p.volts * p.shear_p / (p.b0 * p.radius * p.radius);
+}
+
+/// Spin rate of the layer passing radius r in the middle.
+pub fn spinRateAt(p: Params, r: f64) f64 {
+    const x = r * r / (p.radius * p.radius);
+    return spinRate(p) * std.math.pow(f64, x, p.shear_p - 1);
 }
 
 /// Height of the spin "gravity" hill an ion must climb to reach an end,
 /// for an ion on the field line passing radius r at the middle. In keV.
 pub fn spinBarrierKev(p: Params, r_mid: f64) f64 {
-    const w = spinRate(p);
+    const w = spinRateAt(p, r_mid);
     const joules = 0.5 * deuteron_mass * w * w * r_mid * r_mid * (1 - 1 / p.mirror);
     return joules / (1e3 * e_charge);
 }
