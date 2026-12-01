@@ -98,6 +98,13 @@ spinning plasma sees as moving, like a screw pump. `hm=` lobes, `hl=` twist leng
 `gate=` (two upright loops behind each squeeze) and `rf=`/`res=` (a radio wave tuned to the ions' spiral rate)
 are also available.
 
+`eplug=` (kV) adds an electric plug: a voltage bump just past each squeeze that turns ions back along the field
+whatever way they move. Its holding power is estimated for a simple plug (density piled up in the plug) or, with
+`barrier=` (plug-to-main density ratio), a thermal-barrier plug whose hot-electron heating is not counted (a floor).
+`spincap=` caps the spin so the edge never exceeds that fraction of the speed at which ripples run along the field;
+experiments found rotation never beats that speed. Gas now counts only at the main plasma's edge (`gas=`), not in
+the cold end boxes.
+
 ### Design files
 
 `reactor design <file.json>` evaluates a core described as data; `reactor optimize <file.json>` searches for a

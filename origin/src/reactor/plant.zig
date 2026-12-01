@@ -71,7 +71,12 @@ pub const Plant = struct {
     loss_in_collision_times: f64, // how many collision times an ion lasts
     // gas near the edge
     rf_power: f64 = 0, // W the radio wave puts into the plasma
-    gas_density: f64 = 1e16, // neutral atoms per m^3 at the plasma edge (illustrative)
+    plug_power: f64 = 0, // W to hold the electric plugs up
+    // Neutral gas at the edge of the MAIN plasma (the long middle section). Gas in
+    // the end boxes is not counted: on a large real machine, end-box gas up to
+    // 1e20 atoms/m^3 did not affect the main plasma. What reaches the main edge is
+    // what leaks back past the squeeze. 1e14 is illustrative (a well-pumped box).
+    gas_density: f64 = 1e14,
     // blanket
     blanket_k: f64 = 0.7, // how close the blanket is to self-sustaining (1 = chain reaction)
     // power conversion
@@ -120,7 +125,7 @@ pub fn evaluate(p: Plant) Report {
     const rad = radiation(n, p.t_kev) * vol;
 
     // spin: rigid rotation omega; average of r^2 over a uniform column is a^2/2
-    const omega = 2 * p.volts / (p.b0 * p.radius * p.radius);
+    const omega = 2 * p.volts / (p.b0 * @sqrt(1 - p.beta) * p.radius * p.radius); // middle field after the plasma pushes it out
     const spin_energy = m_fuel * omega * omega * 0.5 * p.radius * p.radius; // per escaping ion (angular momentum carried off)
 
     const pairs_lost = n * vol / tau;
@@ -141,7 +146,7 @@ pub fn evaluate(p: Plant) Report {
     const losses = rad + leak;
     // radio-wave power goes in as heat; it covers (or exceeds) the heating needed
     const heating = @max(@max(0, losses - helium), p.rf_power);
-    const drive = drive_loss + gas;
+    const drive = drive_loss + gas + p.plug_power;
     const q = fusion / (heating + drive);
 
     // blanket: each 14 MeV neutron causes k/(nu (1-k)) splits, nu = 2.5 neutrons per split,
@@ -213,4 +218,48 @@ test "ion collision time handbook check" {
 test "blanket at k = 0.7 multiplies neutron energy about 14x" {
     const r = evaluate(.{ .volts = 0, .loss_in_collision_times = 10 });
     try std.testing.expect(r.blanket_mult > 13 and r.blanket_mult < 16);
+}
+
+/// Highest main-edge gas density that keeps gas drag under `frac` of fusion power.
+pub fn gasAllowed(p: Plant, frac: f64) f64 {
+    var q = p;
+    q.gas_density = 1;
+    const per_unit = evaluate(q).gas_drag;
+    if (per_unit <= 0) return std.math.inf(f64);
+    return frac * evaluate(p).fusion / per_unit;
+}
+
+pub const PlugCost = struct {
+    density: f64, // plug density needed
+    ratio: f64, // plug density / main density
+    pressure_frac: f64, // plug pressure / plug magnet pressure (must stay under ~0.5)
+    power: f64, // W for both plugs
+    volume: f64, // m^3 for both plugs
+};
+
+/// Simple end-plug bookkeeping (no thermal barrier): the plug's voltage comes
+/// from piling up extra plasma there, density rising as exp(voltage / electron
+/// heat). Plug ions are only magnetically trapped, so they leak in about one of
+/// their own collision times and must be replaced (by beams), each carrying
+/// roughly the plug voltage plus their heat.
+/// barrier_ratio > 0 switches to a thermal-barrier plug: hot electrons trapped
+/// in the plug raise its voltage without piling up density, so the plug only
+/// needs barrier_ratio x the main density. The power to keep those hot
+/// electrons hot is NOT counted, so that case is a lower bound.
+pub fn plugCost(n_main: f64, t_kev: f64, plug_volts: f64, plug_field: f64, plug_radius: f64, plug_len: f64, barrier_ratio: f64) PlugCost {
+    const te_ev = t_kev * 1e3;
+    const ratio = if (barrier_ratio > 0) barrier_ratio else @exp(plug_volts / te_ev);
+    const n_p = n_main * ratio;
+    const e_ion_kev = plug_volts / 1e3 + 3 * t_kev;
+    const tau = ionCollisionTime(n_p, e_ion_kev / 1.5, 2.5);
+    const vol = 2 * std.math.pi * plug_radius * plug_radius * plug_len;
+    const power = n_p * vol * e_ion_kev * 1e3 * e_charge / tau;
+    const pressure = n_p * (e_ion_kev / 1.5 + t_kev) * 1e3 * e_charge;
+    return .{
+        .density = n_p,
+        .ratio = ratio,
+        .pressure_frac = pressure / (plug_field * plug_field / (2 * mu0)),
+        .power = power,
+        .volume = vol,
+    };
 }

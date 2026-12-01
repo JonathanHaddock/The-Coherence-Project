@@ -124,7 +124,7 @@ fn help() void {
         \\  origin reactor materials
         \\  origin reactor spin [kv=volts_k] [mirror=ratio] [b=tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [rings=n] [--no-open]
         \\  origin reactor fan [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [nu=kHz] [us=microseconds] [gap=kV_per_mm] [--no-open]
-        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
+        \\  origin reactor plant [b=tesla] [mirror=ratio] [fan=plate_tesla] [tk=keV] [beta=0..1] [gas=atoms_per_m3] [k=0..1] [plug=tesla] [ring=cm] [cells=n] [cell=m] [dip=0..1] [gate=tesla] [rf=kV_per_m] [res=0..1] [eplug=kV] [barrier=density_ratio] [spincap=0..1] [helix=0..1] [hm=1|2] [hl=m] [hs=1|-1] [simnu=kHz] [gap=kV_per_mm] [us=microseconds]
         \\  origin help
         \\
     , .{});
@@ -1541,12 +1541,15 @@ const ReactorArgs = struct {
     rings: usize = 8,
     b_plate: f64 = 0.2,
     beta: f64 = 0.3,
-    gas: f64 = 1e16,
+    gas: f64 = 1e14,
     blanket_k: f64 = 0.7,
     plug_t: f64 = 0,
     ring_cm: f64 = 4,
     gate_t: f64 = 0,
     rf_kvm: f64 = 0,
+    eplug_kv: f64 = 0,
+    spincap: f64 = 0,
+    barrier: f64 = 0,
     helix_amp: f64 = 0,
     helix_m: u32 = 1,
     helix_lambda: f64 = 1,
@@ -1618,6 +1621,15 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "nu")) {
             ra.nu_khz = try std.fmt.parseFloat(f64, v);
             if (ra.nu_khz < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "spincap")) {
+            ra.spincap = try std.fmt.parseFloat(f64, v);
+            if (ra.spincap < 0 or ra.spincap > 2) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "barrier")) {
+            ra.barrier = try std.fmt.parseFloat(f64, v);
+            if (ra.barrier < 0) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "eplug")) {
+            ra.eplug_kv = try std.fmt.parseFloat(f64, v);
+            if (ra.eplug_kv < 0) return error.BadValue;
         } else if (std.mem.eql(u8, k, "helix")) {
             ra.helix_amp = try std.fmt.parseFloat(f64, v);
             if (ra.helix_amp < 0 or ra.helix_amp > 1) return error.BadValue;
@@ -2295,6 +2307,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .ring_r = ra.ring_cm / 100,
         .gate_t = ra.gate_t,
         .rf_e = ra.rf_kvm * 1e3,
+        .eplug_v = ra.eplug_kv * 1e3,
         .helix_amp = ra.helix_amp,
         .helix_m = ra.helix_m,
         .helix_lambda = ra.helix_lambda,
@@ -2306,8 +2319,28 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     };
     const plate_rep = spin.plate(sim, pp);
     sim.volts = plate_rep.v_arc;
+    // Spin speed cap: experiments found rotation never exceeds the speed at which
+    // ripples run along the field (the plasma's own field can't hold it faster).
+    // spincap = largest allowed edge speed as a fraction of that ripple speed.
+    var spin_capped = false;
+    if (ra.spincap > 0) {
+        const tj0 = tk * 1e3 * plant.e_charge;
+        const n0 = ra.beta * b0 * b0 / (2 * plant.mu0) / (2 * tj0);
+        const v_ripple = b_in / @sqrt(plant.mu0 * n0 * 2.5 * plant.amu);
+        // edge speed = omega * a = 2V / (B a)
+        const v_cap = ra.spincap * v_ripple * b_in * sim.radius / 2;
+        if (v_cap < sim.volts) {
+            sim.volts = v_cap;
+            spin_capped = true;
+        }
+    }
 
-    std.debug.print("  step 1: particle run (plate in the fan, at its arc limit: {d:.0} kV)\n", .{sim.volts / 1e3});
+    if (spin_capped) {
+        std.debug.print("  step 1: particle run (spin voltage capped by the spin speed limit: {d:.0} kV; plate could hold {d:.0} kV)\n", .{ sim.volts / 1e3, plate_rep.v_arc / 1e3 });
+    } else {
+        std.debug.print("  step 1: particle run (plate in the fan, at its arc limit: {d:.0} kV)\n", .{sim.volts / 1e3});
+    }
+    std.debug.print("          spin hill at half radius: {d:.1} keV vs ion heat {d:.0} keV\n", .{ spin.spinBarrierKev(sim, 0.5 * sim.radius), tk });
     std.debug.print("          middle field {d:.2} T after the plasma pushes it out (was {d:.1} T)\n", .{ b_in, b0 });
     const r = try spin.run(gpa, sim);
     defer r.deinit(gpa);
@@ -2322,6 +2355,22 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         const pattern = omega_spin * @as(f64, @floatFromInt(ra.helix_m)) * ra.helix_lambda / (2 * std.math.pi);
         std.debug.print("          helical squeeze: {d}-lobe corkscrew, {d:.2} m twist, ripple {d:.0}% of the pocket field, hand {d:.0}\n", .{ ra.helix_m, ra.helix_lambda, ra.helix_amp * 100, ra.helix_sign });
         std.debug.print("          corkscrew seen by the spinning plasma moves at {d:.0} km/s (ions ~{d:.0} km/s)\n", .{ pattern / 1e3, @sqrt(tk * 1e3 * plant.e_charge / (2 * plant.amu)) / 1e3 });
+    }
+    var plug_power: f64 = 0;
+    if (ra.eplug_kv > 0) {
+        const tj = tk * 1e3 * plant.e_charge;
+        const n_real = ra.beta * b0 * b0 / (2 * plant.mu0) / (2 * tj);
+        const bp = spin.plugField(sim);
+        const rp = sim.radius * @sqrt(sim.b0 / bp);
+        const pc = plant.plugCost(n_real, tk, ra.eplug_kv * 1e3, bp, rp, 2 * sim.eplug_w, ra.barrier);
+        plug_power = pc.power;
+        std.debug.print("          electric plug {d:.0} kV ({d:.1}x the ion heat), {d:.1} m past each squeeze, field there {d:.1} T\n", .{ ra.eplug_kv, ra.eplug_kv / tk, sim.eplug_z, bp });
+        std.debug.print("          to hold it: plug plasma {d:.1}x denser than the main plasma, pressure {d:.0}% of its magnet's\n", .{ pc.ratio, 100 * pc.pressure_frac });
+        if (ra.barrier > 0) {
+            std.debug.print("          power to hold both plugs: {d:.1} MW (thermal barrier; hot-electron heating not counted, so this is a floor)\n", .{pc.power / 1e6});
+        } else {
+            std.debug.print("          power to hold both plugs: {d:.1} MW (simple plug, no thermal barrier)\n", .{pc.power / 1e6});
+        }
     }
     var rf_power: f64 = 0;
     if (ra.rf_kvm > 0) {
@@ -2364,6 +2413,7 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
         .loss_in_collision_times = held,
         .gas_density = ra.gas,
         .rf_power = rf_power,
+        .plug_power = plug_power,
         .blanket_k = ra.blanket_k,
     };
     const rep = plant.evaluate(pl);
@@ -2383,8 +2433,11 @@ fn reactorPlant(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     std.debug.print("    lost to radiation          {d:>10.1}\n", .{mw(rep.radiation)});
     std.debug.print("    outside heating needed     {d:>10.1}\n", .{mw(rep.heating_needed)});
     std.debug.print("    spin drive (leaks)         {d:>10.1}\n", .{mw(rep.spin_drive)});
+    if (plug_power > 0) std.debug.print("    holding the plugs          {d:>10.1}\n", .{mw(plug_power)});
     std.debug.print("    spin drive (gas drag)      {d:>10.1}   gas {e:.0} atoms/m^3, gets {d:.2} mm in\n", .{ mw(rep.gas_drag), ra.gas, rep.gas_depth * 1e3 });
-    std.debug.print("    Q (fusion / power put in)  {d:>10.3}\n\n", .{rep.q_plasma});
+    std.debug.print("    Q (fusion / power put in)  {d:>10.3}\n", .{rep.q_plasma});
+    std.debug.print("    gas: only gas at the main plasma's edge counts; end-box gas (cold walls) does not.\n", .{});
+    std.debug.print("    main-edge gas allowed for drag under 10% of fusion: {e:.1} atoms/m^3\n\n", .{plant.gasAllowed(pl, 0.1)});
 
     std.debug.print("  step 4: spin speed checks\n", .{});
     std.debug.print("    edge speed         {d:.0} km/s\n", .{rep.edge_speed / 1e3});

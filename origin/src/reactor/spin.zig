@@ -67,6 +67,12 @@ pub const Params = struct {
     // as moving, like a screw pump. helix_amp: ripple size as a fraction of the
     // pocket field at the plasma edge. helix_m: how many lobes around (1 or 2).
     // helix_sign flips the handedness (which way it pumps). Needs cells >= 1.
+    // Electric plug: a positive voltage bump just past each squeeze that pushes
+    // ions back along the field, whatever direction they are moving. eplug_v is
+    // the bump height (volts), centred eplug_z metres past the squeeze, eplug_w wide.
+    eplug_v: f64 = 0,
+    eplug_z: f64 = 0.5,
+    eplug_w: f64 = 0.25,
     helix_amp: f64 = 0,
     helix_m: u32 = 1,
     helix_lambda: f64 = 1.0,
@@ -187,6 +193,14 @@ const Fields = struct {
             const along = dot(e.*, b.*) / bb;
             e.* = sub(e.*, scale(b.*, along));
         }
+        if (f.p.eplug_v > 0) {
+            const zc = 0.5 * f.p.length + f.p.eplug_z;
+            const dd = @abs(z) - zc;
+            const w = f.p.eplug_w;
+            const g = @exp(-(dd * dd) / (w * w));
+            const ez = f.p.eplug_v * 2 * dd / (w * w) * g; // -d(phi)/d|z|
+            e[2] += if (z >= 0) ez else -ez;
+        }
     }
     fn flux(f: Fields, x: V3) f64 {
         const r2 = x[0] * x[0] + x[1] * x[1];
@@ -224,6 +238,10 @@ const Fields = struct {
         const d1 = x[2] - half;
         const d2 = x[2] + half;
         return dr * dr + d1 * d1 < w2 or dr * dr + d2 * d2 < w2;
+    }
+    /// Field strength on the axis at position z (public for the plant model).
+    pub fn axisField(f: Fields, z: f64) f64 {
+        return f.bz(z);
     }
     /// Outside the outermost field line (the one at radius a in the middle)?
     fn outside(f: Fields, x: V3) bool {
@@ -764,4 +782,37 @@ test "helix field has no sources (divergence ~ 0 away from envelope edges)" {
     const scale_b = @sqrt(dot(b0v, b0v)) * 2 * std.math.pi / p.helix_lambda;
     // envelope makes a small leftover; it must be well under the ripple's own gradient
     try std.testing.expect(@abs(div) < 0.25 * scale_b);
+}
+
+/// Field on the axis where the electric plug sits.
+pub fn plugField(p: Params) f64 {
+    const f = Fields{ .p = p, .k = std.math.pi / p.length };
+    return f.axisField(0.5 * p.length + p.eplug_z);
+}
+
+test "electric plug turns back a slow ion moving straight down the axis" {
+    const p = Params{ .eplug_v = 20e3, .volts = 0, .fan_len = 2, .b_plate = 0.2, .length = 10 };
+    const f = Fields{ .p = p, .k = std.math.pi / p.length };
+    // 10 keV deuteron moving straight out along the axis: plug is 20 kV, so it must stop
+    var x: V3 = .{ 0, 0, 4.0 };
+    var v: V3 = .{ 0, 0, @sqrt(2 * 10e3 * e_charge / deuteron_mass) };
+    const qm = e_charge / deuteron_mass;
+    const dt = 1e-10;
+    var max_z: f64 = 0;
+    for (0..400000) |_| {
+        var e: V3 = undefined;
+        var b: V3 = undefined;
+        f.eval(x, &e, &b);
+        const h = 0.5 * qm * dt;
+        const vm = add(v, scale(e, h));
+        const tv = scale(b, h);
+        const sv = scale(tv, 2 / (1 + dot(tv, tv)));
+        const vp = add(vm, cross(add(vm, cross(vm, tv)), sv));
+        v = add(vp, scale(e, h));
+        x = add(x, scale(v, dt));
+        max_z = @max(max_z, x[2]);
+        if (v[2] < 0) break;
+    }
+    try std.testing.expect(v[2] < 0); // turned around
+    try std.testing.expect(max_z < 5.0 + p.eplug_z + p.eplug_w);
 }
