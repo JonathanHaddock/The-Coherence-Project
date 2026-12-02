@@ -1,0 +1,29 @@
+Li-6 by spinning lithium plasma, 90% product, 100 t/yr
+  case                          alpha stages    kg/kg   MWh/kg  $/kg Li6
+ edge speed (1 eV ions, half the ideal take-off, 100 eV/ion):
+  4 km/s                        1.042  136.8    94833  40687.0   4530524
+  6 km/s                        1.098   60.8    18732   8036.9    895435
+  8 km/s                        1.180   34.2     5927   2542.9    283762
+  10 km/s                       1.296   21.9     2428   1041.6    116609
+  12 km/s                       1.452   15.2     1171    502.3     56569
+ ion temperature (10 km/s):
+  0.3 eV                        2.372    6.6      218     93.7     11081
+  0.5 eV                        1.679   10.9      607    260.4     29636
+  1.0 eV                        1.296   21.9     2428   1041.6    116609
+  2.0 eV                        1.138   43.8     9711   4166.4    464504
+  5.0 eV                        1.053  109.5    60693  26039.7   2899767
+ energy per ion per pass (10 km/s, 1 eV):
+  20 eV/ion                     1.296   21.9     2428    208.3     23837
+  50 eV/ion                     1.296   21.9     2428    520.8     58627
+  100 eV/ion                    1.296   21.9     2428   1041.6    116609
+  300 eV/ion                    1.296   21.9     2428   3124.8    348539
+  1000 eV/ion                   1.296   21.9     2428  10415.9   1160294
+ take-off share (10 km/s, 1 eV):
+  20% of ideal                  1.109   54.7    15173   6509.9    725425
+  35% of ideal                  1.199   31.3     4955   2125.7    237308
+  50% of ideal                  1.296   21.9     2428   1041.6    116609
+  80% of ideal                  1.514   13.7      948    406.9     45943
+
+ Rotational energy per ion at 10 km/s: 3.6 eV (small next to making the ion)
+ Gas runaway limit for lithium: 12.2 km/s
+ Target $1,000-10,000/kg. Membrane stack best case ~$3,700; plating ~$840,000.
