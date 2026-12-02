@@ -1,0 +1,32 @@
+Li-6 by membrane electrodialysis stacks: 100 t/yr Li-6 at 90%
+  case                            $/kg      MW  Mm2 memb    power    membr   feed
+  alpha 1.020                   431589    7979       199    41967   388978    644
+  alpha 1.030                   192176    3546        89    18652   172879    644
+  alpha 1.044                    89683    1649        41     8671    80367    644
+  alpha 1.050                    69596    1277        32     6715    62237    644
+  alpha 1.070                    35824     651        16     3426    31753    644
+  alpha 1.100                    17882     319         8     1679    15559    644
+
+ alpha 1.05, varying one thing:
+  0.1 V per membrane             64560     319        32     1679    62237    644
+  0.2 V per membrane             66238     638        32     3357    62237    644
+  0.4 V per membrane             69596    1277        32     6715    62237    644
+  1.0 V per membrane             79668    3192        32    16787    62237    644
+  1 mA/cm2                      629725    1277       319     6715   622365    644
+  3 mA/cm2                      214814    1277       106     6715   207455    644
+  10 mA/cm2                      69596    1277        32     6715    62237    644
+  30 mA/cm2                      28105    1277        11     6715    20746    644
+  100 mA/cm2                     13583    1277         3     6715     6224    644
+  $50/m2 membrane                17732    1277        32     6715    10373    644
+  $100/m2 membrane               28105    1277        32     6715    20746    644
+  $300/m2 membrane               69596    1277        32     6715    62237    644
+  $1000/m2 membrane             214814    1277        32     6715   207455    644
+  0.5 yr membrane life          213218    1277        32     6715   205859    644
+  2.0 yr membrane life           69596    1277        32     6715    62237    644
+  5.0 yr membrane life           40871    1277        32     6715    33512    644
+
+ Best plausible: alpha 1.07, 0.2 V, 30 mA/cm2, $100/m2, 5 yr, $0.04/kWh
+  best plausible                  3686     326         5     1142     1900    644
+  measured alpha, good stack      6606     638        11     2238     3724    644
+
+Target $1,000-10,000/kg. Plating chain at measured alpha was ~$840,000/kg.
