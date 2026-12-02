@@ -1,0 +1,9 @@
+End-ring drive test: column 10 radii long, Re 60 (edge 12 km/s, 1 eV, ~0.1 m radius)
+Velocities in units of edge spin speed. Separation = Li-6 odds bottom end / top end.
+
+  drive                           uz axis    uz edge      u max  sep kappa=1  sep kappa=3
+  both ends same spin             0.00000    0.00000    0.00000        1.000        1.000
+  top end spins 20% slower       -0.02258    0.00951    0.02280        1.970        1.262
+  top end spins 50% slower       -0.05242    0.02206    0.05530        2.826        1.476
+  top end: edge slowed 50%       -0.03064    0.01291    0.03071        2.333        1.346
+  top end not spun at all        -0.08469    0.03558    0.09998        2.224        1.432
