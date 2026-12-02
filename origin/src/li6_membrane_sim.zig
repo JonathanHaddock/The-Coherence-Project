@@ -33,7 +33,7 @@ fn simulate(r: Run, out: []f64) void {
     }
     const jt_on = r.ma_cm2 * 10 / F; // mol/m^2/s
     const v_mem = jt_on / cm;
-    const dt = @min(0.5 * dx / @max(v_mem * r.sel, 1e-12), 0.4 * dx * dx / (d6b * 1.1));
+    const dt = 0.5 / (v_mem * r.sel / dx + 2 * d7 * r.sel / (dx * dx));
     const t_end = r.hours * 3600;
     const win = t_end / @as(f64, @floatFromInt(r.windows));
     var w: usize = 0;

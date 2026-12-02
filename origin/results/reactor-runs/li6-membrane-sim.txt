@@ -2,7 +2,7 @@ Simulated bench runs (protocol run times), alpha of collected catholyte lithium
   mA/cm2   hours   bulk-sorting   surface-sorting (50 um layer)   surface (200 um layer)
      0.1   24.00        1.0322             1.0457                      1.0456
      1.0    8.40        1.0095             1.0694                      1.0682
-     3.0    2.80      -13.0041           -12.3548                    -12.3559
+     3.0    2.80        1.0095             1.0686                      1.0652
     10.0    0.83        1.0096             1.0659                      1.0559
     30.0    0.28        1.0094             1.0592                      1.0536
 
@@ -11,7 +11,7 @@ Durability, 10 mA/cm2, 200 h, alpha per ~25 h catholyte batch:
   surface: 1.0754 1.0757 1.0757 1.0757 1.0757 1.0757 1.0757 1.0757 
 
 Early fade, bulk-sorting at 10 mA/cm2, alpha per 5-min window over first hour:
-  1.0796 1.0166 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 
+  1.0794 1.0165 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 1.0000 
 
 Pulsed (1 min on / 1 min off), 10 mA/cm2, 4 h, alpha per hour:
   bulk:    1.0160 1.0000 1.0000 1.0000 
