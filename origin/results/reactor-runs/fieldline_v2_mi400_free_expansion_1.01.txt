@@ -14,3 +14,25 @@
   (real: ~43-68x); collisions only in the middle; one field line.
 
   expansion  yield   back drop total to squeeze in the fan  energy/pair   e share  middle Te   plate e in
+     s     field   phi(T)
+      0   1.000    -0.00
+     50   1.439     0.03
+    100   2.500     0.48
+    150   3.561     0.59
+    200   4.000     0.75
+    250   3.998     0.77
+    300   3.994     0.83
+    350   3.988     0.91
+    400   3.980     0.91
+    450   3.973     0.93
+    500   3.966     0.95
+    550   3.962     1.03
+    600   3.960     1.53
+    600   3.960     1.53
+       1.0x   0.00   0.00      1.53T      0.75T      0.78T        4.68T       23%      0.55x         0.0%
+
+  drops: voltage fall from the middle, in units of source electron heat (T)
+  energy/pair: energy reaching the plate per ion that arrives (ion + its electrons)
+  plate e in: share of knocked-out plate electrons that get back into the middle
+  measured on the Russian machine (strong fan): 6.3 T per pair; 4.6 T total drop; 2.6-3.1 T in the fan
+

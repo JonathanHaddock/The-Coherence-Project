@@ -62,3 +62,22 @@ source value by collisions; one field line, no 2-D/3-D effects; plate yields are
 - Bulging: replace the rule of thumb with a growth-rate solver, benchmarked on the Maryland results.
 - Plug cost: benchmark against published plug heating powers.
 - Field-line runs at heavier ion mass; middle electron heat free to drop.
+
+## Field-line simulation, energy-conserving version (Dec 2026)
+
+The push was rewritten to conserve energy (see README). The earlier 4.6 T match was partly numerical heating.
+Light ions (100x), held electron heat, 30x fan: total drop 3.1 T, 5.7 T per pair (measured 6.3 T); halving the
+step size changes these by under 5%.
+
+Heavier ions (400x), middle electron heat free, 30,000 steps of 0.8:
+
+| Fan | Plate electrons per hit | Middle electron heat | Energy per pair (middle heat units) | Plate electrons back in |
+|---|---|---|---|---|
+| none | 0 | 0.55 | 8.5 | - |
+| none | 1.2 | 0.52 | 9.1 | 13% |
+| 60x | 0 | 0.48 | 9.3 | - |
+| 60x | 1.2 | 0.46 | 10.1 | 44% |
+
+Reading: plate emission at 1.2 per hit cools the middle ~4-5% and raises loss per pair ~7-8%, with or without a
+fan; no collapse. The fan did not help in this model (more plate electrons got back in with it), which disagrees
+with the expected threshold (~20x for 400-mass ions); unresolved.
