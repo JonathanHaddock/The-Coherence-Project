@@ -1,0 +1,12 @@
+End-ring drive test: column 20 radii long, Re 60 (edge 12 km/s, 1 eV, ~0.1 m radius)
+Velocities in units of edge spin speed. Separation = Li-6 odds bottom end / top end.
+
+  drive                           uz axis    uz edge      u max  sep kappa=1  sep kappa=3
+  full spin, no drive             0.00000    0.00000    0.00000        1.000        1.000
+  old: top end 50% slower        -0.03416    0.01439    0.03458        3.808        1.669
+  heat top 20%                   -0.01238    0.00521    0.01238        2.748        1.423
+  heat top 50%                   -0.03094    0.01304    0.03094        8.322        2.146
+  heat top 100%                  -0.06188    0.02607    0.06188       22.401        3.381
+  shear top 10%: edge -30%       -0.00001    0.00000    0.13612        4.563        1.738
+  shear top 10%: edge -60%       -0.00002    0.00001    0.25256        5.526        2.018
+  heat 50% + shear 30%           -0.03095    0.01304    0.15981       22.352        3.104
