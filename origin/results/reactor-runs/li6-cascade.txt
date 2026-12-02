@@ -1,0 +1,32 @@
+Li-6 by electrochemical plating, 100 t/yr Li-6 at 90%, tails 3%
+defaults: 0.2 V, 3 mA/cm2, $2000/m2 cells, $0.06/kWh
+
+ alpha  stages  plated kg/kg  electrode m2   power MW   $/kg Li-6  power share
+ 1.020    286       407540     664920355       3990    3346230          1%
+ 1.030    192       181129     295520158       1773    1487571          1%
+ 1.040    145       101885     166230089        997     837041          1%
+ 1.054    108        55904      91209925        547     459572          1%
+ 1.080     74        25471      41557522        249     209744          1%
+ 1.128     47         9950      16233407         97      82324          1%
+
+feed: 2148 t natural lithium per year
+
+Current density (alpha 1.04 vs 1.128; higher current = less electrode, but alpha may drop):
+     1 mA/cm2   $/kg  2499342   244658
+     3 mA/cm2   $/kg   837041    82324
+    10 mA/cm2   $/kg   255235    25507
+    30 mA/cm2   $/kg    89005     9273
+
+Cell cost per m2 (alpha 1.04 vs 1.128, 3 mA/cm2):
+  $  200/m2   $/kg    89005     9273
+  $  500/m2   $/kg   213678    21448
+  $ 2000/m2   $/kg   837041    82324
+  $ 5000/m2   $/kg  2083766   204074
+
+Cell voltage (alpha 1.04 vs 1.128):
+  0.05 V   $/kg   833106    81940
+  0.20 V   $/kg   837041    82324
+  0.50 V   $/kg   844909    83092
+  1.00 V   $/kg   858024    84373
+
+Target band: $1,000-10,000/kg (fusion-viable); today ~$50,000/kg small lots.
