@@ -1567,6 +1567,8 @@ const ReactorArgs = struct {
     fl_steps: usize = 80000,
     fl_free: bool = false,
     fl_fine: bool = false,
+    fl_dt: f64 = 0,
+    fl_ppu: f64 = 0,
     shear_p: f64 = 1,
     still_frac: f64 = 0,
     plate_auto: bool = true,
@@ -1668,6 +1670,10 @@ fn parseReactorArgs(args: *std.process.Args.Iterator) !ReactorArgs {
         } else if (std.mem.eql(u8, k, "backscatter")) {
             ra.fl_back = try std.fmt.parseFloat(f64, v);
             if (ra.fl_back < 0 or ra.fl_back >= 1) return error.BadValue;
+        } else if (std.mem.eql(u8, k, "fldt")) {
+            ra.fl_dt = try std.fmt.parseFloat(f64, v);
+        } else if (std.mem.eql(u8, k, "flppu")) {
+            ra.fl_ppu = try std.fmt.parseFloat(f64, v);
         } else if (std.mem.eql(u8, k, "fine")) {
             ra.fl_fine = std.mem.eql(u8, v, "on");
         } else if (std.mem.eql(u8, k, "freete")) {
@@ -2357,15 +2363,8 @@ fn reactorFieldline(gpa: std.mem.Allocator, ra: ReactorArgs) !void {
     const cases: []const Case = if (ra.fl_k > 0 or ra.fl_yield > 0 or ra.fl_back > 0) &one else &sweep;
     for (cases) |c| {
         var fp = fieldline.Params{ .expansion = c.k, .yield = c.y, .backscatter = c.b, .steps = ra.fl_steps, .print_profile = cases.len == 1, .mass_i = ra.civ_mi, .free_te = ra.fl_free };
-        if (ra.fl_fine) {
-            // finer numerics: half the time step, 2.5x the particles, a line half as long
-            fp.dt = 0.1;
-            fp.per_unit = 1000;
-            fp.mid_len = 200;
-            fp.fan_len = 400;
-            fp.source_len = 100;
-            fp.source_rate = 10;
-        }
+        if (ra.fl_dt > 0) fp.dt = ra.fl_dt;
+        if (ra.fl_ppu > 0) fp.per_unit = ra.fl_ppu;
         const r = try fieldline.run(gpa, fp);
         std.debug.print("  {d:>8.1}x {d:>6.2} {d:>6.2} {d:>9.2}T {d:>9.2}T {d:>9.2}T {d:>11.2}T {d:>8.0}% {d:>9.2}x {d:>11.1}%\n", .{
             c.k, c.y, c.b, r.drop_total, r.drop_squeeze, r.drop_fan, r.energy_per_pair, 100 * r.electron_share, r.te_mid, 100 * r.secondaries_in,
