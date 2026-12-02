@@ -1199,7 +1199,7 @@ function pipe(points,r,m){const curve=new THREE.CatmullRomCurve3(points.map(p=>n
 // 1 plasma
 {const prof=[];for(let x=-XP+0.02;x<=XP-0.02;x+=0.05)prof.push([x,rp(x)*0.97]);
  const m=mat(0xff7a4d,{emissive:0xff5a26,emissiveIntensity:0.9,transparent:true,opacity:0.55,metalness:0,roughness:1,depthWrite:false});
- addComp('plasma','Plasma','#ff7a4d','Deuterium-tritium fuel at 20 keV (ions and electrons), 0.3 m radius, 10 m long, 3 T outside it, 2.5 T inside. Spins gently with outer layers faster (~5 kV) to stop sideways bulging. Makes ~24 MW of fusion. Follows the field lines: thin through each squeeze, spreading wide in the fans.',[lathe(prof,m)],{nocut:true});}
+ addComp('plasma','Plasma','#ff7a4d','Deuterium-tritium fuel at 20 keV (ions and electrons), 0.3 m radius, 10 m long, 3 T outside it, 2.5 T inside. Spins gently with outer layers faster (~5 kV) to stop sideways bulging. Makes ~24 MW of fusion. Follows the field lines: thin through each squeeze, spreading wide in the fans.',[lathe(prof,m)]);}
 // 2 field lines
 const flGroup=[];
 {const objs=[];const m=new THREE.LineBasicMaterial({color:0x5aa9ff,transparent:true,opacity:0.85});
@@ -1244,7 +1244,7 @@ addComp('shield','Neutron shield','#6c727c','Thick shielding (steel and borated 
  addComp('nbi','Main heating beams','#ff9f68','Neutral-beam injectors firing fast neutral fuel atoms into the middle at an angle; they ionize inside and heat the ions. Covers the ~16 MW the plasma loses beyond what fusion helium supplies.',objs);}
 // 11 end boxes with cold walls
 {const objs=[];const cold=mat(0x4fd1c5,{metalness:0.2,roughness:0.5,transparent:true,opacity:0.55,emissive:0x0b3b37,emissiveIntensity:0.4});
- const shell=mat(0x8a929c,{metalness:0.7,roughness:0.35,transparent:true,opacity:0.18,depthWrite:false});
+ const shell=mat(0x8a929c,{metalness:0.7,roughness:0.35,transparent:true,opacity:0.42,depthWrite:false});
  [-1,1].forEach(sg=>{const xc=sg*7.0,L=1.6,S=2.6;
   objs.push(box(L,S,S,shell,xc,0,0));
   objs.push(box(L,0.05,S-0.1,cold,xc,S/2-0.08,0));objs.push(box(L,0.05,S-0.1,cold,xc,-S/2+0.08,0));
