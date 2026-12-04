@@ -29,6 +29,7 @@ const lepton = @import("engine/lepton.zig");
 const record = @import("engine/record.zig");
 const photo = @import("engine/photo.zig");
 const onepixel = @import("engine/onepixel.zig");
+const five = @import("engine/five.zig");
 
 test {
     _ = koide;
@@ -55,6 +56,7 @@ test {
     _ = record;
     _ = photo;
     _ = onepixel;
+    _ = five;
     _ = @import("visualization/labels.zig");
 }
 
@@ -1316,6 +1318,99 @@ fn clocksReport(args: anytype) void {
     std.debug.print("\n  r shown as raw/merged. n/a = no spread (all regions identical or silent).\n", .{});
 }
 
+var five_grid: five.Five = undefined;
+
+/// RULES 30-31: origin five [ticks] [key=on|off|number ...] (colour, conserve, excite, gravity, cancel, exclusion,
+/// motion, em, allowed, neutral, core, seed). Prints one line of totals per tick (the JS port prints the same; they must match).
+fn fiveRun(gpa: std.mem.Allocator, args: anytype) !void {
+    var cfg: five.Cfg = .{};
+    var ticks: i64 = 40;
+    while (args.next()) |a| {
+        const eq = std.mem.indexOfScalar(u8, a, '=') orelse {
+            ticks = std.fmt.parseInt(i64, a, 10) catch ticks;
+            continue;
+        };
+        const k = a[0..eq];
+        const v = a[eq + 1 ..];
+        const on = std.mem.eql(u8, v, "on");
+        if (std.mem.eql(u8, k, "colour")) cfg.colour = on else if (std.mem.eql(u8, k, "conserve")) cfg.conserve = on else if (std.mem.eql(u8, k, "excite")) cfg.excite = on else if (std.mem.eql(u8, k, "gravity")) cfg.gravity = on else if (std.mem.eql(u8, k, "cancel")) cfg.cancel = on else if (std.mem.eql(u8, k, "exclusion")) cfg.exclusion = on else if (std.mem.eql(u8, k, "motion")) cfg.motion = on else if (std.mem.eql(u8, k, "em")) cfg.em = on else if (std.mem.eql(u8, k, "allowed")) cfg.allowed = on else if (std.mem.eql(u8, k, "neutral")) cfg.neutral = on else if (std.mem.eql(u8, k, "tension")) cfg.tension = on else if (std.mem.eql(u8, k, "core")) cfg.core = try std.fmt.parseInt(u32, v, 10) else if (std.mem.eql(u8, k, "seed")) cfg.seed = try std.fmt.parseInt(u64, v, 10) else if (std.mem.eql(u8, k, "drive")) cfg.drive = try std.fmt.parseFloat(f64, v);
+    }
+    five_grid.init(cfg);
+    std.debug.print("tick\tflashes\texchanges\tblocked\treleased\tquark_r\trelaxed\tswaps\tcharge3\tcolour_rb\tcolour_gb\tquarks\tgauss\tflux_e3\tstrings\tcarrier\tmemory\tbroke\tlost\texch_de\tdriven\n", .{});
+    // RULE 36 measurement: per-pixel gaps between changes (pattern changes), ticks >= ticks/2
+    const last_change = try gpa.alloc(i64, five.n);
+    defer gpa.free(last_change);
+    @memset(last_change, -1);
+    const before = try gpa.alloc(u8, five.n);
+    defer gpa.free(before);
+    var gaps: [201]u64 = @splat(0);
+    var changes_after: u64 = 0;
+    // per-site gap list (site, gap) for the group-by-rate hazard
+    var glist = std.ArrayList([2]u32).empty;
+    defer glist.deinit(gpa);
+    var t: i64 = 0;
+    while (t < ticks) : (t += 1) {
+        @memcpy(before, five_grid.p5[0..]);
+        const f = try five_grid.tick(gpa);
+        if (t >= @divTrunc(ticks, 2)) {
+            for (0..five.n) |i| {
+                if (five_grid.p5[i] == before[i]) continue;
+                changes_after += 1;
+                if (last_change[i] >= @divTrunc(ticks, 2)) {
+                    gaps[@intCast(@min(200, t - last_change[i]))] += 1;
+                    try glist.append(gpa, .{ @intCast(i), @intCast(@min(200, t - last_change[i])) });
+                }
+                last_change[i] = t;
+            }
+        }
+        const st = five_grid.stats(f);
+        std.debug.print("{d}\t{d}\t{d}\t{d}\t{d}\t{d:.4}\t{d}\t{d}\t{d}\t{d}\t{d}\t{d}\t{d}\t{d}\t{d}\t{d:.6}\t{d}\t{d}\t{d:.6}\t{d}\t{d}\n", .{ t, st.flashes, st.exchanges, st.blocked, st.released, st.quark_r, st.relaxed, st.swaps, st.charge3, st.colour[0], st.colour[1], st.quarks, st.gauss, st.flux_e3, st.strings, st.carrier, st.memory, st.broke, st.lost, st.exch_de, five_grid.driven });
+    }
+    var rem: u64 = 0;
+    for (gaps[1..]) |v| rem += v;
+    std.debug.print("#changes {d} gaps {d}\n#hazard", .{ changes_after, rem });
+    for (1..41) |k| {
+        if (rem == 0) break;
+        std.debug.print(" {d:.4}", .{@as(f64, @floatFromInt(gaps[k])) / @as(f64, @floatFromInt(rem))});
+        rem -= gaps[k];
+    }
+    std.debug.print("\n", .{});
+    // hazard within groups of pixels with similar change rates (quintiles of per-site gap count)
+    const cnt = try gpa.alloc(u32, five.n);
+    defer gpa.free(cnt);
+    @memset(cnt, 0);
+    for (glist.items) |e| cnt[e[0]] += 1;
+    var active = std.ArrayList(u32).empty;
+    defer active.deinit(gpa);
+    for (cnt) |c| if (c >= 5) try active.append(gpa, c);
+    std.mem.sort(u32, active.items, {}, std.sort.asc(u32));
+    if (active.items.len >= 5) {
+        var cuts: [6]u32 = undefined;
+        for (0..5) |q| cuts[q] = active.items[q * active.items.len / 5];
+        cuts[5] = std.math.maxInt(u32);
+        for (0..5) |q| {
+            var h: [201]u64 = @splat(0);
+            var sites: u64 = 0;
+            for (cnt) |c| {
+                if (c >= 5 and c >= cuts[q] and c < cuts[q + 1]) sites += 1;
+            }
+            for (glist.items) |e| {
+                const c = cnt[e[0]];
+                if (c >= 5 and c >= cuts[q] and c < cuts[q + 1]) h[e[1]] += 1;
+            }
+            var r2: u64 = 0;
+            for (h[1..]) |v| r2 += v;
+            std.debug.print("#group {d} ({d} sites, {d}-{d} gaps each, {d} gaps) hazard 1..30:", .{ q + 1, sites, cuts[q], if (q < 4) cuts[q + 1] - 1 else active.items[active.items.len - 1], r2 });
+            for (1..31) |k| {
+                if (r2 == 0) break;
+                std.debug.print(" {d:.3}", .{@as(f64, @floatFromInt(h[k])) / @as(f64, @floatFromInt(r2))});
+                r2 -= h[k];
+            }
+            std.debug.print("\n", .{});
+        }
+    }
+}
+
 var lattice: grid3.Grid3 = undefined;
 
 fn lattice3Report(args: anytype) void {
@@ -1732,6 +1827,8 @@ pub fn main(init: std.process.Init) void {
         onePixelReport(&args);
     } else if (std.mem.eql(u8, command, "porch")) {
         porch(init.io, init.gpa, &args) catch |err| fail(err);
+    } else if (std.mem.eql(u8, command, "five")) {
+        fiveRun(init.gpa, &args) catch |err| fail(err);
     } else if (std.mem.eql(u8, command, "lattice3")) {
         lattice3Report(&args);
     } else if (std.mem.eql(u8, command, "clocks")) {
