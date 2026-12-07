@@ -35,6 +35,12 @@
 //!   the next tick). It picks by state only: most mismatch first, lower
 //!   index on ties. Never by waiting time. Taken partners fall once; the A
 //!   particle decays next tick (rule 22). The share is unknown, so it is swept.
+//! RULE CHOICE 26 (inflow, Dec 7): new material keeps falling onto the
+//!   surface at a steady rate: each tick, `inflow` units land, each on one
+//!   surface pixel, showing one pattern (section 5 receive: matches
+//!   reinforce, mismatches add memory). Where it lands and what it shows come
+//!   from a separate deterministic sequence (xorshift) that neither grid can
+//!   read: the outside source. The rate is unknown, so it is swept.
 
 const std = @import("std");
 const px = @import("pixel.zig");
@@ -48,6 +54,7 @@ pub const Config = struct {
     b_weak: bool = true,
     vacuum_only: bool = false,
     core_share: f64 = 0, // > 0 switches on rule 25
+    inflow: u32 = 0, // rule 26: units landing on the surface per tick
     seed: u64 = 20261110,
 };
 
@@ -70,10 +77,12 @@ pub const Run = struct {
     type_falls: [8]u64 = @splat(0),
     type_exposure: [8]u64 = @splat(0), // ticks spent still paired
     avail_sum: u64 = 0,
+    src: u64 = 0x1F1F0,
     cfg: Config = .{},
 
     pub fn init(r: *Run, cfg: Config) void {
         r.* = .{ .cfg = cfg };
+        r.src ^= cfg.seed *% 0x9E3779B97F4A7C15;
         ho.all_start = false;
         ho.landing = false;
         ho.partner = false;
@@ -110,7 +119,14 @@ pub const Run = struct {
         }
         _ = r.a.tick(t, record);
 
-        // black-hole surface runs its own engine
+        // black-hole surface runs its own engine, fed by steady inflow
+        for (0..r.cfg.inflow) |_| {
+            r.src ^= r.src << 13;
+            r.src ^= r.src >> 7;
+            r.src ^= r.src << 17;
+            const at: usize = @intCast(r.src % n);
+            r.b.px[at].receive(@truncate(r.src >> 32));
+        }
         _ = r.b.tick(t, if (t == 0) @as(?usize, n / 2) else null);
         inst.regionPass(&r.b, t, &r.cs);
         if (r.cfg.b_weak) inst.weakPass(&r.b, &r.bw, t, &r.ws);

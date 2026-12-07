@@ -1153,10 +1153,12 @@ fn coreReport(args: anytype) void {
     const ticks = std.fmt.parseInt(i64, args.next() orelse "4000", 10) catch 4000;
     const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
     std.debug.print("\n--- CORE SHARE, {d} ticks, seed {d}: survival of A particles ---\n", .{ ticks, seed });
+    const inflow = std.fmt.parseInt(u32, args.next() orelse "0", 10) catch 0;
+    std.debug.print("  inflow {d} units/tick onto the surface\n", .{inflow});
     std.debug.print("  B rules            share  avail/tick  paired@10  @100   @1000  @end   h:1-10   11-100   101-1000 1001-end spread\n", .{});
     for ([_]engine.Display{ .one_cell, .flip_all }) |bd| {
         for ([_]f64{ 0.01, 0.05, 0.20 }) |share| {
-            tg_run.init(.{ .b_display = bd, .b_weak = true, .core_share = share, .seed = seed });
+            tg_run.init(.{ .b_display = bd, .b_weak = true, .core_share = share, .inflow = inflow, .seed = seed });
             var t: i64 = 0;
             while (t < ticks) : (t += 1) tg_run.tick(t, false);
             const h = tg_run.fall_hist;
