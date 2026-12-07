@@ -10,7 +10,14 @@
 //!   (1 filled -> 2 filled) is a beta decay, d -> u, with an electron and a
 //!   neutrino carried off (charge -1/3 -> +2/3 + (-1) + 0). Only these events
 //!   are used for the decay-timing test.
-//! Deterministic; seeded start; one kick at the centre.
+//! RULE CHOICE 17 (landing room, from bare rhenium-187): a flip that fills
+//!   cell c only happens if some neighbour has cell c empty, somewhere for
+//!   the handed-off information to land. Otherwise nothing happens.
+//! RULE CHOICE 18 (distant partner): each pixel is paired with the pixel at
+//!   the opposite point of the torus (half the grid away on both axes), which
+//!   its neighbours can't see. A flip on cell c only happens if the partner
+//!   also differs from the pixel on cell c. Hidden, non-local input.
+//! Deterministic; seeded start; one kick at the centre (or all start).
 
 const std = @import("std");
 const px = @import("pixel.zig");
@@ -20,6 +27,14 @@ pub const n = px.n;
 pub const hist_len = 64;
 /// Start: false = one kick at the centre; true = every pixel flashes at t=0.
 pub var all_start: bool = false;
+pub var landing: bool = false;
+pub var partner: bool = false;
+
+pub fn partnerOf(i: usize) usize {
+    const x = (i % side + side / 2) % side;
+    const y = (i / side + side / 2) % side;
+    return y * side + x;
+}
 
 pub const Grid = struct {
     pat: [n]u3 = undefined,
@@ -76,6 +91,15 @@ pub const Grid = struct {
                 unique = false;
             };
             if (!unique) continue;
+            const bit = @as(u3, 1) << @intCast(best);
+            if (partner and (g.pat[partnerOf(j)] ^ g.pat[j]) & bit == 0) continue;
+            if (landing and g.pat[j] & bit == 0) {
+                var room = false;
+                for (px.Grid.neighbors(j)) |k| {
+                    if (g.pat[k] & bit == 0) room = true;
+                }
+                if (!room) continue;
+            }
             const before = g.pat[j];
             g.pat[j] ^= @as(u3, 1) << @intCast(best);
             g.firing[j] = true;

@@ -1148,6 +1148,9 @@ fn handoffReport(args: anytype) void {
     const ticks = std.fmt.parseInt(i64, args.next() orelse "6000", 10) catch 6000;
     const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
     handoff.all_start = std.mem.eql(u8, args.next() orelse "kick", "all");
+    const extra = args.next() orelse "none";
+    handoff.landing = std.mem.indexOf(u8, extra, "land") != null;
+    handoff.partner = std.mem.indexOf(u8, extra, "partner") != null;
     ho_grid.init(seed);
     var last_active: i64 = -1;
     var late: u64 = 0;
@@ -1157,7 +1160,7 @@ fn handoffReport(args: anytype) void {
         if (c > 0) last_active = t;
         if (t >= ticks - 500) late += c;
     }
-    std.debug.print("\n--- HANDOFF (all at once), 64x64, {d} ticks, seed {d}, start {s} ---\n", .{ ticks, seed, if (handoff.all_start) "all" else "kick" });
+    std.debug.print("\n--- HANDOFF (all at once), 64x64, {d} ticks, seed {d}, start {s}, landing {s}, partner {s} ---\n", .{ ticks, seed, if (handoff.all_start) "all" else "kick", if (handoff.landing) "on" else "off", if (handoff.partner) "on" else "off" });
     std.debug.print("  last active tick {d}; flashes/tick over last 500: {d:.1}; beta decays {d}; charge drift {d}\n", .{ last_active, @as(f64, @floatFromInt(late)) / 500.0, ho_grid.betas, ho_grid.charge_drift });
     std.debug.print("  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread\n", .{});
     printHazard("all flashes", ho_grid.flash_gaps);

@@ -49,3 +49,16 @@ The rules were set before the first run. The all-flash start option was added af
 - **Every pixel flashes at the start:** the grid runs indefinitely, with about 95% of pixels flashing every tick. Each pixel's d→u decays come on a fixed beat: the chance is about 0 at a gap of 1 or 3 ticks, and about 0.99 at a gap of 2 or 4. Charge drift is 0.
 
 **Conclusion:** across every version tried today, deterministic local rules on this grid make one of three things. Activity dies, the grid freezes, or the grid runs like a clock. None gives a constant chance per tick. Decay-like timing needs an input that the pixel's neighbourhood can't see or predict. That matches the user's idea that what looks random is a choice made in another reality, but the engine has no such input yet.
+
+## Dec 7, landing room and distant partner (rules 17–18)
+
+These rules were set before the run. The command is `origin handoff [ticks] [seed] [kick|all] [none|land|partner|land+partner]`.
+
+- **Rule 17, landing room.** A flip can only fill a cell if some neighbour has that cell empty. This is modelled on bare rhenium-187, whose decay speeds up hugely when there's an open orbit for the electron to land in.
+- **Rule 18, distant partner.** Each pixel is paired with the pixel at the opposite point of the grid. A flip only happens if that partner also differs on the same cell.
+
+**Results, seeds 20261110 and 7:**
+- **Landing room on its own:** the grid still runs like a clock, with d→u decays at gaps of 2 or 4 ticks. Odd gaps leak in a little (chance at a 3-tick gap rose from 0 to 0.03–0.11). Charge drift is 0.
+- **Distant partner, with or without landing:** activity dies within 0 to 9 ticks from either start.
+
+**Conclusion:** neither rule produces a constant chance per tick. The partner rule only blocks flips. It brings in nothing new over time, because the partner is part of the same frozen system, so it shuts the grid down. A hidden input that could give decay timing has to keep changing on its own, independently of what the neighbours do. A fixed partner inside the same grid can't do that.
