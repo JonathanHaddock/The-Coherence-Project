@@ -1117,6 +1117,61 @@ fn instantonReport(args: anytype) void {
     std.debug.print("  charge_drift must be 0: a wheel step never changes the filled count.\n", .{});
 }
 
+/// origin hazard [ticks] [seed]
+/// Constant-chance test: h(k) = gaps of exactly k / gaps of k or more.
+/// Real decay has flat h. Gaps counted over every flash a pixel makes.
+fn hazardReport(args: anytype) void {
+    const ticks = std.fmt.parseInt(i64, args.next() orelse "4000", 10) catch 4000;
+    const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
+    const Case = struct { name: []const u8, disp: engine.Display, colour: bool, weak: bool };
+    const cases = [_]Case{
+        .{ .name = "one_cell plain", .disp = .one_cell, .colour = false, .weak = false },
+        .{ .name = "flip_all plain", .disp = .flip_all, .colour = false, .weak = false },
+        .{ .name = "one_cell +colour", .disp = .one_cell, .colour = true, .weak = false },
+        .{ .name = "flip_all +colour", .disp = .flip_all, .colour = true, .weak = false },
+        .{ .name = "one_cell +both", .disp = .one_cell, .colour = true, .weak = true },
+        .{ .name = "flip_all +both", .disp = .flip_all, .colour = true, .weak = true },
+        .{ .name = "hold plain", .disp = .hold, .colour = false, .weak = false },
+    };
+    std.debug.print("\n--- HAZARD, 64x64, {d} ticks (first 500 dropped), seed {d} ---\n", .{ ticks, seed });
+    std.debug.print("  case               gaps      h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  spread\n", .{});
+    const ks = [_]usize{ 1, 2, 3, 4, 6, 8, 12, 16 };
+    for (cases) |c| {
+        inst_grid = engine.Grid.initWith(.{ .display = c.disp, .seed = seed });
+        inst_weak.init(seed);
+        var cs: instanton.Stats = .{};
+        var ws: instanton.WeakStats = .{};
+        var t: i64 = 0;
+        while (t < ticks) : (t += 1) {
+            if (t == 500) inst_grid.intervals = @splat(0);
+            _ = inst_grid.tick(t, if (t == 0) @as(?usize, engine.n / 2) else null);
+            if (c.colour) instanton.regionPass(&inst_grid, t, &cs);
+            if (c.weak) instanton.weakPass(&inst_grid, &inst_weak, t, &ws);
+        }
+        const iv = inst_grid.intervals;
+        var total: u64 = 0;
+        for (iv) |x| total += x;
+        std.debug.print("  {s:<17} {d:>8}  ", .{ c.name, total });
+        var lo: f64 = 1;
+        var hi: f64 = 0;
+        for (ks) |k| {
+            var rest: u64 = 0;
+            for (iv[k..]) |x| rest += x;
+            if (rest < 50) {
+                std.debug.print("  -    ", .{});
+                continue;
+            }
+            const h = @as(f64, @floatFromInt(iv[k])) / @as(f64, @floatFromInt(rest));
+            lo = @min(lo, h);
+            hi = @max(hi, h);
+            std.debug.print("{d:>5.3}  ", .{h});
+        }
+        if (hi > 0) std.debug.print("{d:>5.1}x\n", .{hi / @max(lo, 1e-9)}) else std.debug.print("  -\n", .{});
+    }
+    std.debug.print("  h(k) = chance of flashing at gap k, given no flash before k. Flat = constant chance (decay-like).\n", .{});
+    std.debug.print("  spread = largest h / smallest h over the gaps shown (1.0x = perfectly flat). '-' = under 50 gaps left.\n", .{});
+}
+
 fn engineReport(args: anytype) void {
     const ticks = std.fmt.parseInt(i64, args.next() orelse "2000", 10) catch 2000;
     const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
@@ -1487,6 +1542,8 @@ pub fn main(init: std.process.Init) void {
         lattice3Report(&args);
     } else if (std.mem.eql(u8, command, "clocks")) {
         clocksReport(&args);
+    } else if (std.mem.eql(u8, command, "hazard")) {
+        hazardReport(&args);
     } else if (std.mem.eql(u8, command, "instanton")) {
         instantonReport(&args);
     } else if (std.mem.eql(u8, command, "engine")) {

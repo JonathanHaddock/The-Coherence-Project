@@ -116,6 +116,7 @@ pub fn regionPass(g: *px.Grid, t: i64, st: *Stats) void {
             p.pattern = new;
             p.reinforce = .{ 0, 0, 0 };
             p.conserved = .{ 0, 0, 0 };
+            if (p.last_flash >= 0) g.intervals[@min(@as(usize, @intCast(t - p.last_flash)), px.hist_len - 1)] += 1;
             p.flashes += 1;
             p.last_flash = t;
         }
@@ -251,6 +252,7 @@ pub fn weakPass(g: *px.Grid, wk: *Weak, t: i64, st: *WeakStats) void {
             wk.w[i] = ~wk.w[i];
             p.reinforce = .{ 0, 0, 0 };
             p.conserved = .{ 0, 0, 0 };
+            if (p.last_flash >= 0) g.intervals[@min(@as(usize, @intCast(t - p.last_flash)), px.hist_len - 1)] += 1;
             p.flashes += 1;
             p.last_flash = t;
         }
