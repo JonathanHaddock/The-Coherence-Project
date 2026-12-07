@@ -1,0 +1,72 @@
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- HANDOFF (all at once), 64x64, 6000 ticks, seed 20261110, start kick ---
+  last active tick 6; flashes/tick over last 500: 0.0; beta decays 0; charge drift 0
+  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread
+  all flashes          0    -      -      -      -      -      -      -      -      -      -      -       -
+  beta (d->u)          0    -      -      -      -      -      -      -      -      -      -      -       -
+  Flat h = constant chance per tick (real decay). spread = max/min nonzero h.
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- HANDOFF (all at once), 64x64, 6000 ticks, seed 20261110, start all ---
+  last active tick 5999; flashes/tick over last 500: 3899.4; beta decays 6559581; charge drift 0
+  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread
+  all flashes   21446701  0.990  0.859  0.899  0.214    -      -      -      -      -      -      -       4.6x
+  beta (d->u)    6014799  0.000  0.989  0.000  0.981  0.555  0.000    -      -      -      -      -       1.8x
+  Flat h = constant chance per tick (real decay). spread = max/min nonzero h.
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- HANDOFF (all at once), 64x64, 6000 ticks, seed 7, start kick ---
+  last active tick 2; flashes/tick over last 500: 0.0; beta decays 2; charge drift 0
+  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread
+  all flashes          0    -      -      -      -      -      -      -      -      -      -      -       -
+  beta (d->u)          0    -      -      -      -      -      -      -      -      -      -      -       -
+  Flat h = constant chance per tick (real decay). spread = max/min nonzero h.
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- HANDOFF (all at once), 64x64, 6000 ticks, seed 7, start all ---
+  last active tick 5999; flashes/tick over last 500: 3908.1; beta decays 6426824; charge drift 0
+  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread
+  all flashes   21494273  0.991  0.807  0.841  0.472  0.530  1.000    -      -      -      -      -       2.1x
+  beta (d->u)    5893066  0.000  0.991  0.000  0.938  0.662  0.000    -      -      -      -      -       1.5x
+  Flat h = constant chance per tick (real decay). spread = max/min nonzero h.
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- HANDOFF (all at once), 64x64, 6000 ticks, seed 42, start kick ---
+  last active tick 17; flashes/tick over last 500: 0.0; beta decays 28; charge drift 0
+  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread
+  all flashes          0    -      -      -      -      -      -      -      -      -      -      -       -
+  beta (d->u)          0    -      -      -      -      -      -      -      -      -      -      -       -
+  Flat h = constant chance per tick (real decay). spread = max/min nonzero h.
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- HANDOFF (all at once), 64x64, 6000 ticks, seed 42, start all ---
+  last active tick 5999; flashes/tick over last 500: 3899.0; beta decays 5943284; charge drift 0
+  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread
+  all flashes   21444679  0.989  0.791  0.793  0.712    -      -      -      -      -      -      -       1.4x
+  beta (d->u)    5449353  0.000  0.987  0.010  0.943  0.473  0.384    -      -      -      -      -     103.1x
+  Flat h = constant chance per tick (real decay). spread = max/min nonzero h.

@@ -37,3 +37,15 @@ These rules were written into the code before the run. This log entry was writte
 - **The colour layer never changes matter count.** Charge drift is 0 in every run.
 - **The weak layer does change matter count**, by +118, +348, +1196 and −996 filled cells. Charge still balances in every run, with total drift 0. This is the required split: colour vacuum flashes leave matter alone, and weak vacuum flashes move it.
 - **No matter excess comes out of the rules.** The sign of the matter change follows the seed, not the rules. The engine gets a matter–antimatter imbalance only by chance from the starting state. These rules don't build in a preference. Real physics needs something that favours one direction, and nothing here does.
+
+## Dec 7, handoff mode: information passes all at once (rules 14–16)
+
+The rules are in `src/engine/handoff.zig`, and the command is `origin handoff [ticks] [seed] [kick|all]`.
+
+The rules were set before the first run. The all-flash start option was added after the kick start died. It changes only the starting condition, not the rules.
+
+**Result, seeds 20261110, 7 and 42:**
+- **One kick at the centre:** the activity dies within 2 to 17 ticks every time.
+- **Every pixel flashes at the start:** the grid runs indefinitely, with about 95% of pixels flashing every tick. Each pixel's d→u decays come on a fixed beat: the chance is about 0 at a gap of 1 or 3 ticks, and about 0.99 at a gap of 2 or 4. Charge drift is 0.
+
+**Conclusion:** across every version tried today, deterministic local rules on this grid make one of three things. Activity dies, the grid freezes, or the grid runs like a clock. None gives a constant chance per tick. Decay-like timing needs an input that the pixel's neighbourhood can't see or predict. That matches the user's idea that what looks random is a choice made in another reality, but the engine has no such input yet.

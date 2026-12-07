@@ -28,6 +28,7 @@ const grid3 = @import("engine/grid3.zig");
 const lepton = @import("engine/lepton.zig");
 const record = @import("engine/record.zig");
 const instanton = @import("engine/instanton.zig");
+const handoff = @import("engine/handoff.zig");
 
 test {
     _ = koide;
@@ -49,6 +50,7 @@ test {
     _ = projector_svg;
     _ = engine;
     _ = instanton;
+    _ = handoff;
     _ = clocks;
     _ = grid3;
     _ = lepton;
@@ -1117,6 +1119,52 @@ fn instantonReport(args: anytype) void {
     std.debug.print("  charge_drift must be 0: a wheel step never changes the filled count.\n", .{});
 }
 
+var ho_grid: handoff.Grid = .{};
+
+fn printHazard(name: []const u8, iv: [handoff.hist_len]u64) void {
+    var total: u64 = 0;
+    for (iv) |x| total += x;
+    std.debug.print("  {s:<12} {d:>9}  ", .{ name, total });
+    const ks = [_]usize{ 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48 };
+    var lo: f64 = 1;
+    var hi: f64 = 0;
+    for (ks) |k| {
+        var rest: u64 = 0;
+        for (iv[k..]) |x| rest += x;
+        if (rest < 50) {
+            std.debug.print("  -    ", .{});
+            continue;
+        }
+        const h = @as(f64, @floatFromInt(iv[k])) / @as(f64, @floatFromInt(rest));
+        if (iv[k] > 0) lo = @min(lo, h);
+        hi = @max(hi, h);
+        std.debug.print("{d:>5.3}  ", .{h});
+    }
+    if (hi > 0) std.debug.print("{d:>6.1}x\n", .{hi / lo}) else std.debug.print("   -\n", .{});
+}
+
+/// origin handoff [ticks] [seed]
+fn handoffReport(args: anytype) void {
+    const ticks = std.fmt.parseInt(i64, args.next() orelse "6000", 10) catch 6000;
+    const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
+    handoff.all_start = std.mem.eql(u8, args.next() orelse "kick", "all");
+    ho_grid.init(seed);
+    var last_active: i64 = -1;
+    var late: u64 = 0;
+    var t: i64 = 0;
+    while (t < ticks) : (t += 1) {
+        const c = ho_grid.tick(t, t >= 500);
+        if (c > 0) last_active = t;
+        if (t >= ticks - 500) late += c;
+    }
+    std.debug.print("\n--- HANDOFF (all at once), 64x64, {d} ticks, seed {d}, start {s} ---\n", .{ ticks, seed, if (handoff.all_start) "all" else "kick" });
+    std.debug.print("  last active tick {d}; flashes/tick over last 500: {d:.1}; beta decays {d}; charge drift {d}\n", .{ last_active, @as(f64, @floatFromInt(late)) / 500.0, ho_grid.betas, ho_grid.charge_drift });
+    std.debug.print("  events          gaps     h(1)   h(2)   h(3)   h(4)   h(6)   h(8)   h(12)  h(16)  h(24)  h(32)  h(48)  spread\n", .{});
+    printHazard("all flashes", ho_grid.flash_gaps);
+    printHazard("beta (d->u)", ho_grid.beta_gaps);
+    std.debug.print("  Flat h = constant chance per tick (real decay). spread = max/min nonzero h.\n", .{});
+}
+
 /// origin hazard [ticks] [seed]
 /// Constant-chance test: h(k) = gaps of exactly k / gaps of k or more.
 /// Real decay has flat h. Gaps counted over every flash a pixel makes.
@@ -1542,6 +1590,8 @@ pub fn main(init: std.process.Init) void {
         lattice3Report(&args);
     } else if (std.mem.eql(u8, command, "clocks")) {
         clocksReport(&args);
+    } else if (std.mem.eql(u8, command, "handoff")) {
+        handoffReport(&args);
     } else if (std.mem.eql(u8, command, "hazard")) {
         hazardReport(&args);
     } else if (std.mem.eql(u8, command, "instanton")) {
