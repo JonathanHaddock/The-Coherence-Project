@@ -107,7 +107,7 @@ The rule was set before the run. The command is `origin core [ticks] [seed]`. Th
 The rule was set before the run. The command is `origin core [ticks] [seed] [inflow]`. Inflow was swept over 16, 64 and 256 units per tick, with seeds 20261110 and 7.
 
 **Results:**
-- **flip_all surface, 1% core share, inflow 256:** the chance per tick across the windows was 0.0076 → 0.0057 → 0.0052 on one seed and 0.0076 → 0.0057 → 0.0052 on the other. That's a spread of about 1.5x on both. Every other version tried today had a spread of 100 to 1000x. It's the closest result to constant-chance decay so far, but not fully flat: the first ten ticks still run about 40% high. The same run with inflow 64 gave a spread of 1.7x on seed 20261110 and 5.2x on seed 7.
+- **flip_all surface, 1% core share, inflow 256:** the chance per tick across the windows was 0.0075 → 0.0056 → 0.0051 on seed 20261110 and 0.0076 → 0.0057 → 0.0052 on seed 7. That's a spread of about 1.5x on both. Every other version tried today had a spread of 100 to 1000x. It's the closest result to constant-chance decay so far, but not fully flat: the first ten ticks still run about 40% high. The same run with inflow 64 gave a spread of 1.7x on seed 20261110 and 5.2x on seed 7.
 - **The one_cell surface** stays at 18 to 30x even with inflow. That display rule settles unevenly.
 - **The available pool holds steady** at about 100 partners per tick with inflow, where without inflow it drained to 5–90.
 - **Particle types still have the same half-life.** Rates grouped by starting pattern are about equal.
