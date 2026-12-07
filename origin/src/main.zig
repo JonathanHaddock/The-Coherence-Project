@@ -27,6 +27,7 @@ const clocks = @import("engine/clocks.zig");
 const grid3 = @import("engine/grid3.zig");
 const lepton = @import("engine/lepton.zig");
 const record = @import("engine/record.zig");
+const instanton = @import("engine/instanton.zig");
 
 test {
     _ = koide;
@@ -47,6 +48,7 @@ test {
     _ = detector;
     _ = projector_svg;
     _ = engine;
+    _ = instanton;
     _ = clocks;
     _ = grid3;
     _ = lepton;
@@ -1052,6 +1054,44 @@ fn fail(err: anyerror) void {
 
 var engine_grid: engine.Grid = undefined;
 
+var inst_grid: engine.Grid = undefined;
+
+/// origin instanton [ticks] [seed]
+/// Same 2D grid with and without region flashes (rule choices 5-9).
+fn instantonReport(args: anytype) void {
+    const ticks = std.fmt.parseInt(i64, args.next() orelse "2000", 10) catch 2000;
+    const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
+    std.debug.print("\n--- REGION FLASH (instanton), 64x64 torus, {d} ticks, seed {d} ---\n", .{ ticks, seed });
+    std.debug.print("  display    regions  last_active  late_flashes/tick  agreement  region_flashes  px_turned  twist  ties  charge_drift\n", .{});
+    for ([_]engine.Display{ .one_cell, .flip_all, .hold }) |disp| {
+        for ([_]bool{ false, true }) |on| {
+            inst_grid = engine.Grid.initWith(.{ .display = disp, .seed = seed });
+            var st: instanton.Stats = .{};
+            var last_active: i64 = -1;
+            var late: u64 = 0;
+            var agree: f64 = 0;
+            const window = @max(1, @divTrunc(ticks, 10));
+            var t: i64 = 0;
+            while (t < ticks) : (t += 1) {
+                const before = st.region_flashes;
+                const ts = inst_grid.tick(t, if (t == 0) @as(?usize, engine.n / 2) else null);
+                if (on) instanton.regionPass(&inst_grid, t, &st);
+                const active = ts.flashes > 0 or st.region_flashes > before;
+                if (active) last_active = t;
+                if (t >= ticks - window) late += ts.flashes + (st.region_flashes - before);
+                agree = ts.agreement;
+            }
+            std.debug.print("  {s:<9}  {s:<7}  {d:>11}  {d:>17.2}  {d:>9.4}  {d:>14}  {d:>9}  {d:>5}  {d:>5}  {d:>12}\n", .{
+                @tagName(disp), if (on) "on" else "off", last_active,
+                @as(f64, @floatFromInt(late)) / @as(f64, @floatFromInt(window)),
+                agree, st.region_flashes, st.pixels_turned, st.twist, st.ties, st.charge_drift,
+            });
+        }
+    }
+    std.debug.print("  late_flashes/tick = pixel flashes + region flashes per tick over the last tenth of the run.\n", .{});
+    std.debug.print("  charge_drift must be 0: a wheel step never changes the filled count.\n", .{});
+}
+
 fn engineReport(args: anytype) void {
     const ticks = std.fmt.parseInt(i64, args.next() orelse "2000", 10) catch 2000;
     const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
@@ -1422,6 +1462,8 @@ pub fn main(init: std.process.Init) void {
         lattice3Report(&args);
     } else if (std.mem.eql(u8, command, "clocks")) {
         clocksReport(&args);
+    } else if (std.mem.eql(u8, command, "instanton")) {
+        instantonReport(&args);
     } else if (std.mem.eql(u8, command, "engine")) {
         engineReport(&args);
     } else if (std.mem.eql(u8, command, "koide")) {
