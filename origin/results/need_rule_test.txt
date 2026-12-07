@@ -1,0 +1,43 @@
+nucleus          Z    N  |N-Z| per part  log10 t1/2 (s)  type
+neutron          0    1      1    1.000             2.9  beta-
+proton (H-1)     1    0      1    1.000          stable  stable
+H-3 tritium      1    2      1    0.333             8.6  beta-
+He-6             2    4      2    0.333            -0.1  beta-
+Be-10            4    6      2    0.200            13.6  beta-
+C-11             6    5      1    0.091             3.1  beta+
+C-12             6    6      0    0.000          stable  stable
+C-14             6    8      2    0.143            11.3  beta-
+N-13             7    6      1    0.077             2.8  beta+
+O-15             8    7      1    0.067             2.1  beta+
+O-16             8    8      0    0.000          stable  stable
+F-18             9    9      0    0.000             3.8  beta+
+Na-22           11   11      0    0.000             7.9  beta+
+Al-26           13   13      0    0.000            13.4  beta+
+K-40            19   21      2    0.050            16.6  beta-
+Fe-56           26   30      4    0.071          stable  stable
+Co-60           27   33      6    0.100             8.2  beta-
+Sr-90           38   52     14    0.156             9.0  beta-
+I-131           53   78     25    0.191             5.8  beta-
+Cs-137          55   82     27    0.197             9.0  beta-
+Pb-208          82  126     44    0.212          stable  stable
+Rn-222          86  136     50    0.225             5.5  alpha
+Ra-226          88  138     50    0.221            10.7  alpha
+Th-232          90  142     52    0.224            17.6  alpha
+U-235           92  143     51    0.217            16.3  alpha
+U-238           92  146     54    0.227            17.1  alpha
+Pu-239          94  145     51    0.213            11.9  alpha
+
+All nuclei (27 nuclei)
+  reading A |N-Z|        rank correlation with log half-life: +0.19
+  reading B |N-Z|/(Z+N)  rank correlation with log half-life: -0.05
+  (-1 = rule orders them perfectly, 0 = no relation, +1 = backwards)
+
+Beta decays and stable only (the flashes in the engine) (21 nuclei)
+  reading A |N-Z|        rank correlation with log half-life: +0.08
+  reading B |N-Z|/(Z+N)  rank correlation with log half-life: -0.12
+  (-1 = rule orders them perfectly, 0 = no relation, +1 = backwards)
+
+Light nuclei only (A <= 26) (14 nuclei)
+  reading A |N-Z|        rank correlation with log half-life: -0.33
+  reading B |N-Z|/(Z+N)  rank correlation with log half-life: -0.20
+  (-1 = rule orders them perfectly, 0 = no relation, +1 = backwards)
