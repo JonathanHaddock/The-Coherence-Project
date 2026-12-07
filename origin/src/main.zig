@@ -1055,6 +1055,7 @@ fn fail(err: anyerror) void {
 var engine_grid: engine.Grid = undefined;
 
 var inst_grid: engine.Grid = undefined;
+var inst_weak: instanton.Weak = .{};
 
 /// origin instanton [ticks] [seed]
 /// Same 2D grid with and without region flashes (rule choices 5-9).
@@ -1088,6 +1089,30 @@ fn instantonReport(args: anytype) void {
             });
         }
     }
+    std.debug.print("\n--- WEAK REGION FLASH (u, d cells), colour region flashes also on ---\n", .{});
+    std.debug.print("  display    weak  agreement  colour_fl  colour_twist  weak_fl  weak_ties  matter  lepton_q  sweep  drift_colour  drift_total\n", .{});
+    for ([_]engine.Display{ .one_cell, .flip_all }) |disp| {
+        for ([_]bool{ false, true }) |won| {
+            inst_grid = engine.Grid.initWith(.{ .display = disp, .seed = seed });
+            inst_weak.init(seed);
+            var cs: instanton.Stats = .{};
+            var ws: instanton.WeakStats = .{};
+            var agree: f64 = 0;
+            var t: i64 = 0;
+            while (t < ticks) : (t += 1) {
+                const ts = inst_grid.tick(t, if (t == 0) @as(?usize, engine.n / 2) else null);
+                instanton.regionPass(&inst_grid, t, &cs);
+                if (won) instanton.weakPass(&inst_grid, &inst_weak, t, &ws);
+                agree = ts.agreement;
+            }
+            std.debug.print("  {s:<9}  {s:<4}  {d:>9.4}  {d:>9}  {d:>12}  {d:>7}  {d:>9}  {d:>6}  {d:>8}  {d:>5}  {d:>12}  {d:>11}\n", .{
+                @tagName(disp), if (won) "on" else "off", agree, cs.region_flashes, cs.twist,
+                ws.flashes, ws.ties, ws.matter, ws.lepton_charge, ws.sweep, cs.charge_drift, ws.charge_drift,
+            });
+        }
+    }
+    std.debug.print("  matter = net filled cells made by weak flashes; lepton_q = charge (thirds) carried off.\n", .{});
+    std.debug.print("  drift_colour and drift_total must be 0.\n", .{});
     std.debug.print("  late_flashes/tick = pixel flashes + region flashes per tick over the last tenth of the run.\n", .{});
     std.debug.print("  charge_drift must be 0: a wheel step never changes the filled count.\n", .{});
 }

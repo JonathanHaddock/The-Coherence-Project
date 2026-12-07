@@ -19,3 +19,21 @@ These are 2D runs over 2000 ticks with seeds 20261110 and 7. Raw output is in `r
 - **`hold` barely changes.** It still sits at 0.50 agreement and doesn't organize.
 - **The twist ledger is an artifact.** The net twist is large and positive, but it closely matches the number of direction ties, which are all sent forward by rule 8. The direction of twist is set by the tie rule, not by the dynamics. A rule that doesn't favour one direction on ties is needed before the twist count means anything. That's an open decision for the user.
 - **Not done yet:** the weak-layer version (u, d cells), which should change matter count; and 3D.
+
+## Dec 7, second change: tie rule and weak layer
+
+These rules were written into the code before the run. This log entry was written after it.
+
+- **Rule 8b replaces "tie: forward".** If both turns leave the same border mismatch, there's no need to fill, so the region doesn't flash. It keeps its memory and waits.
+- **Rules 10–13, weak layer.** Each pixel gets two weak cells, u and d, kept beside the grid. A weak region is 2 or more connected pixels in the same u or d position, using the same trigger as the colour layer.
+  - A weak flash swaps u and d. It also changes every pixel's colour fill count by one in the same direction: either each fills one empty cell or each empties one filled cell. The cell chosen is the one with the most conserved share, as in beta decay.
+  - Direction goes the way that leaves fewer mismatched colour cells across the border. On a tie, there's no flash.
+  - The change in displayed charge goes into an emitted-lepton ledger, so total charge balances.
+
+## Results (2000 ticks, seeds 20261110 and 7)
+
+- **Twist is fixed.** Net twist is now small, and its sign changes with the seed: +195, −184, −263, +237. Before the fix it was +7,000 to +13,000. No direction is built in anymore.
+- **The freeze fix is partial.** With flip_all, region flashes keep the grid active on both seeds, at about 210 flashes per tick. With one_cell they do on seed 7 (294 per tick) but not on seed 20261110 (4 per tick). The forward-on-tie rule had been carrying some of that activity.
+- **The colour layer never changes matter count.** Charge drift is 0 in every run.
+- **The weak layer does change matter count**, by +118, +348, +1196 and −996 filled cells. Charge still balances in every run, with total drift 0. This is the required split: colour vacuum flashes leave matter alone, and weak vacuum flashes move it.
+- **No matter excess comes out of the rules.** The sign of the matter change follows the seed, not the rules. The engine gets a matter–antimatter imbalance only by chance from the starting state. These rules don't build in a preference. Real physics needs something that favours one direction, and nothing here does.
