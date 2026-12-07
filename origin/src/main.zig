@@ -29,6 +29,7 @@ const lepton = @import("engine/lepton.zig");
 const record = @import("engine/record.zig");
 const instanton = @import("engine/instanton.zig");
 const handoff = @import("engine/handoff.zig");
+const twogrid = @import("engine/twogrid.zig");
 
 test {
     _ = koide;
@@ -51,6 +52,7 @@ test {
     _ = engine;
     _ = instanton;
     _ = handoff;
+    _ = twogrid;
     _ = clocks;
     _ = grid3;
     _ = lepton;
@@ -1143,6 +1145,53 @@ fn printHazard(name: []const u8, iv: [handoff.hist_len]u64) void {
     if (hi > 0) std.debug.print("{d:>6.1}x\n", .{hi / lo}) else std.debug.print("   -\n", .{});
 }
 
+var tg_run: twogrid.Run = .{};
+
+/// origin twogrid [ticks] [seed]
+/// Grid A (our space) + grid B (black-hole surface), pixels paired.
+/// Survival test: chance per tick that a still-paired A particle loses its partner.
+fn twogridReport(args: anytype) void {
+    const ticks = std.fmt.parseInt(i64, args.next() orelse "4000", 10) catch 4000;
+    const seed = std.fmt.parseInt(u64, args.next() orelse "20261110", 10) catch 20261110;
+    std.debug.print("\n--- TWO GRIDS, {d} ticks, seed {d}: survival of A particles (partner not yet fallen) ---\n", .{ ticks, seed });
+    std.debug.print("  B rules                 fall    paired@10  @100   @1000  @end   h:1-10  11-100  101-1000  1001-end  spread\n", .{});
+    for ([_]bool{ false, true }) |vac| {
+        for ([_]engine.Display{ .one_cell, .flip_all }) |bd| {
+            for ([_]bool{ false, true }) |bw| {
+                tg_run.init(.{ .b_display = bd, .b_weak = bw, .vacuum_only = vac, .seed = seed });
+                var t: i64 = 0;
+                while (t < ticks) : (t += 1) tg_run.tick(t, false);
+                const h = tg_run.fall_hist;
+                const edges = [_]usize{ 0, 10, 100, 1000, @intCast(@min(ticks, 4096)) };
+                var alive: [5]f64 = undefined;
+                var a: f64 = twogrid.n;
+                var e: usize = 0;
+                for (0..edges[4] + 1) |tt| {
+                    while (e < 5 and edges[e] == tt) : (e += 1) alive[e] = a;
+                    if (tt < edges[4]) a -= @floatFromInt(h[tt]);
+                }
+                std.debug.print("  {s:<8} {s:<14} {s:<7} {d:>8.0}  {d:>5.0}  {d:>5.0}  {d:>5.0}  ", .{ @tagName(bd), if (bw) "+colour+weak" else "+colour", if (vac) "vacuum" else "any", alive[1], alive[2], alive[3], alive[4] });
+                var lo: f64 = 1;
+                var hi: f64 = 0;
+                for (0..4) |k| {
+                    const span: f64 = @floatFromInt(edges[k + 1] - edges[k]);
+                    if (alive[k] < 20 or alive[k + 1] <= 0) {
+                        std.debug.print("  -      ", .{});
+                        continue;
+                    }
+                    const rate = 1.0 - std.math.pow(f64, alive[k + 1] / alive[k], 1.0 / span);
+                    if (rate > 0) lo = @min(lo, rate);
+                    hi = @max(hi, rate);
+                    std.debug.print("{d:>7.5}  ", .{rate});
+                }
+                if (hi > 0 and lo < 1) std.debug.print("{d:>6.1}x\n", .{hi / lo}) else std.debug.print("   -\n", .{});
+            }
+        }
+    }
+    std.debug.print("  paired@k = A particles (of 4096) whose partner hasn't fallen by tick k (persistent matter at @end).\n", .{});
+    std.debug.print("  h = average chance per tick of losing the partner, in each window. Flat across windows = real decay.\n", .{});
+}
+
 /// origin handoff [ticks] [seed]
 fn handoffReport(args: anytype) void {
     const ticks = std.fmt.parseInt(i64, args.next() orelse "6000", 10) catch 6000;
@@ -1593,6 +1642,8 @@ pub fn main(init: std.process.Init) void {
         lattice3Report(&args);
     } else if (std.mem.eql(u8, command, "clocks")) {
         clocksReport(&args);
+    } else if (std.mem.eql(u8, command, "twogrid")) {
+        twogridReport(&args);
     } else if (std.mem.eql(u8, command, "handoff")) {
         handoffReport(&args);
     } else if (std.mem.eql(u8, command, "hazard")) {

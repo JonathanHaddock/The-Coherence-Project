@@ -62,3 +62,27 @@ These rules were set before the run. The command is `origin handoff [ticks] [see
 - **Distant partner, with or without landing:** activity dies within 0 to 9 ticks from either start.
 
 **Conclusion:** neither rule produces a constant chance per tick. The partner rule only blocks flips. It brings in nothing new over time, because the partner is part of the same frozen system, so it shuts the grid down. A hidden input that could give decay timing has to keep changing on its own, independently of what the neighbours do. A fixed partner inside the same grid can't do that.
+
+## Dec 7, two grids: our space plus a black-hole surface (rules 19–24)
+
+The rules are in `src/engine/twogrid.zig`, and the command is `origin twogrid [ticks] [seed]`.
+
+- **Grid A** is our space, running the handoff rules. **Grid B** is the black-hole surface, running its own origin engine. B never reads A.
+- **Pairing:** pixel i of A is entangled with pixel i of B from the start.
+- **Fall:** when a partner in B falls, the singularity handles it on the next tick, together with everything else that fell. The A pixel then flashes. If that pixel is a down, the flash is a d→u beta decay.
+
+**Revision, logged after the first run:** every partner fell within a few ticks, so nothing was left to measure. Two rules were added:
+- **Rule 23:** a partner falls once and is gone. The test is the survival curve, meaning the chance per tick that a still-paired particle loses its partner.
+- **Rule 24:** compare two versions, where any B flash counts as falling, or only a B region flash (vacuum flash) counts.
+
+**Results, seeds 20261110 and 7, 4000 ticks:**
+- **Any flash counts as falling:** nearly every partner falls within 10 ticks. That's far too fast, and it isn't decay.
+- **Only vacuum flashes count:**
+  - Decay spreads out over thousands of ticks.
+  - Some matter persists: with the weak layer on, 144 to 232 of the 4096 particles were never triggered by the end. That's about 3 to 6%.
+  - The chance per tick isn't constant. It drops from about 0.03–0.05 early to about 0.0001 late. Charge drift is 0.
+
+**Conclusion:**
+- Pairing with a black-hole surface does produce persistent matter alongside decaying matter. That fits the user's picture.
+- The decay chance falls over time because grid B quiets down as it settles. Survivors are particles whose partners sit in calm patches.
+- For a constant chance, the surface would have to keep falling at a steady rate forever. It needs a steady inflow, not a closed grid that settles.
