@@ -1,0 +1,42 @@
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- CORE SHARE, 4000 ticks, seed 20261110: survival of A particles ---
+  B rules            share  avail/tick  paired@10  @100   @1000  @end   h:1-10   11-100   101-1000 1001-end spread
+  one_cell +c+w     0.01        81.6      3803   2546    888    831   0.00739  0.00445  0.00117  0.00002  334.4x
+      chance/tick by particle type (start pattern): 000=0.00073 001=0.00089 010=0.00088 011=0.00078 100=0.00085 101=0.00082 110=0.00079 111=0.00089
+  one_cell +c+w     0.05        19.1      2807    565    296    279   0.03708  0.01765  0.00072  0.00002 1881.0x
+      chance/tick by particle type (start pattern): 000=0.00336 001=0.00337 010=0.00250 011=0.00278 100=0.00330 101=0.00299 110=0.00281 111=0.00271
+  one_cell +c+w     0.20         5.1       818     55     37     37   0.14878  0.02955  0.00044  0.00000  337.9x
+      chance/tick by particle type (start pattern): 000=0.02991 001=0.01895 010=0.02057 011=0.02404 100=0.02488 101=0.01646 110=0.02033 111=0.03226
+  flip_all +c+w     0.01        83.0      3819   2546    945    776   0.00698  0.00450  0.00110  0.00007  106.2x
+      chance/tick by particle type (start pattern): 000=0.00091 001=0.00086 010=0.00080 011=0.00081 100=0.00092 101=0.00080 110=0.00076 111=0.00093
+  flip_all +c+w     0.05        19.2      2878    595    343    263   0.03468  0.01736  0.00061  0.00009  391.7x
+      chance/tick by particle type (start pattern): 000=0.00342 001=0.00321 010=0.00278 011=0.00255 100=0.00280 101=0.00233 110=0.00238 111=0.00353
+  flip_all +c+w     0.20         5.1       943    103     67     45   0.13659  0.02430  0.00048  0.00013 1029.6x
+      chance/tick by particle type (start pattern): 000=0.02809 001=0.01625 010=0.01368 011=0.01170 100=0.01755 101=0.01204 110=0.02339 111=0.01338
+  h = average chance per tick of losing the partner, per window. Flat across windows = real decay.
+
+========================================
+                 ORIGIN
+       PARTICLE OBSERVATION ENGINE
+========================================
+
+--- CORE SHARE, 4000 ticks, seed 7: survival of A particles ---
+  B rules            share  avail/tick  paired@10  @100   @1000  @end   h:1-10   11-100   101-1000 1001-end spread
+  one_cell +c+w     0.01        88.5      3796   2481    695    558   0.00758  0.00471  0.00141  0.00007  103.5x
+      chance/tick by particle type (start pattern): 000=0.00121 001=0.00110 010=0.00103 011=0.00135 100=0.00115 101=0.00104 110=0.00110 111=0.00129
+  one_cell +c+w     0.05        19.8      2789    512    213    144   0.03770  0.01866  0.00097  0.00013  289.0x
+      chance/tick by particle type (start pattern): 000=0.00484 001=0.00386 010=0.00452 011=0.00562 100=0.00501 101=0.00420 110=0.00398 111=0.00564
+  one_cell +c+w     0.20         5.1       789     37     21     12   0.15185  0.03343  0.00063  0.00019  814.1x
+      chance/tick by particle type (start pattern): 000=0.14018 001=0.02954 010=0.02546 011=0.05779 100=0.05840 101=0.03859 110=0.03971 111=0.05252
+  flip_all +c+w     0.01        87.5      3815   2505    658    595   0.00708  0.00466  0.00148  0.00003  211.1x
+      chance/tick by particle type (start pattern): 000=0.00101 001=0.00132 010=0.00119 011=0.00121 100=0.00117 101=0.00114 110=0.00099 111=0.00104
+  flip_all +c+w     0.05        19.9      2865    509    139    126   0.03511  0.01902  0.00144  0.00003 1072.8x
+      chance/tick by particle type (start pattern): 000=0.00377 001=0.00688 010=0.00632 011=0.00683 100=0.00541 101=0.00557 110=0.00489 111=0.00620
+  flip_all +c+w     0.20         5.1       911     52     17     16   0.13957  0.03131  0.00124   -       112.4x
+      chance/tick by particle type (start pattern): 000=0.04342 001=0.07944 010=0.03015 011=0.03894 100=0.04453 101=0.02359 110=0.02836 111=0.04135
+  h = average chance per tick of losing the partner, per window. Flat across windows = real decay.

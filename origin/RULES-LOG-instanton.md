@@ -86,3 +86,18 @@ The rules are in `src/engine/twogrid.zig`, and the command is `origin twogrid [t
 - Pairing with a black-hole surface does produce persistent matter alongside decaying matter. That fits the user's picture.
 - The decay chance falls over time because grid B quiets down as it settles. Survivors are particles whose partners sit in calm patches.
 - For a constant chance, the surface would have to keep falling at a steady rate forever. It needs a steady inflow, not a closed grid that settles.
+
+## Dec 7, core share (rule 25)
+
+The rule was set before the run. The command is `origin core [ticks] [seed]`. The share was swept over 1%, 5% and 20%, with the B surface running one_cell or flip_all plus colour and weak region flashes. Seeds were 20261110 and 7.
+
+**Results:**
+- **The decay chance still drops over time,** by 100 to 1000 times between the first ten ticks and the end of the run. The core's share is fixed, but the pool of available partners shrinks as the surface settles: by the end only about 5 to 90 of 4096 surface pixels hold any mismatch. A particle's chance per tick is the share times how often its partner is available, and availability collapses.
+- **Particle types don't get distinct half-lives.** The chance per tick, grouped by a particle's starting pattern, is about the same across the eight patterns at 1% and 5%. At 20% the spread across patterns is large and changes with the seed, which points to noise rather than a real difference.
+- **Some matter persists:** 12 to 831 particles, depending on the share.
+
+**Conclusion for today:**
+- Every route tried ends at the same wall: grid-only rules, handoff, landing room, the distant partner, the black-hole surface, and the core share.
+- Any closed engine settles, and as it settles, whatever drives decay dies down with it.
+- A constant chance per tick needs a surface that never settles: something that keeps it churning at a steady level. That's a steady inflow of new mismatch, such as new matter falling in.
+- Nothing inside the current rules supplies that.

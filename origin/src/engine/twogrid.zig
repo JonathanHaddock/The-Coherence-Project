@@ -26,6 +26,15 @@
 //! RULE CHOICE 24 (what counts as falling), compared both ways:
 //!   any   = any B flash;
 //!   vacuum = only a B region flash (colour or weak), a whole patch going at once.
+//!
+//! RULE CHOICE 25 (core share, Dec 7): the singularity is one size and
+//!   processes a fixed SHARE of what is available each tick.
+//!   Available = still paired, holding unresolved mismatch (conserved share
+//!   > 0) on the surface. Locked partners (no mismatch) are not available.
+//!   Each tick the core takes share x available (fractional part carried to
+//!   the next tick). It picks by state only: most mismatch first, lower
+//!   index on ties. Never by waiting time. Taken partners fall once; the A
+//!   particle decays next tick (rule 22). The share is unknown, so it is swept.
 
 const std = @import("std");
 const px = @import("pixel.zig");
@@ -38,6 +47,7 @@ pub const Config = struct {
     b_display: px.Display = .one_cell,
     b_weak: bool = true,
     vacuum_only: bool = false,
+    core_share: f64 = 0, // > 0 switches on rule 25
     seed: u64 = 20261110,
 };
 
@@ -55,6 +65,11 @@ pub const Run = struct {
     arrivals: u64 = 0,
     fell: [n]bool = @splat(false),
     fall_hist: [4096]u32 = @splat(0), // falls per tick (first 4096 ticks)
+    carry: f64 = 0,
+    start_pat: [n]u3 = undefined,
+    type_falls: [8]u64 = @splat(0),
+    type_exposure: [8]u64 = @splat(0), // ticks spent still paired
+    avail_sum: u64 = 0,
     cfg: Config = .{},
 
     pub fn init(r: *Run, cfg: Config) void {
@@ -64,6 +79,7 @@ pub const Run = struct {
         ho.partner = false;
         r.a.init(cfg.seed);
         r.a.firing = @splat(false); // A gets no kick of its own
+        r.start_pat = r.a.pat;
         r.b = px.Grid.initWith(.{ .display = cfg.b_display, .seed = cfg.seed ^ 0xB1AC4 });
         r.bw.init(cfg.seed ^ 0xB1AC4);
     }
@@ -99,11 +115,50 @@ pub const Run = struct {
         inst.regionPass(&r.b, t, &r.cs);
         if (r.cfg.b_weak) inst.weakPass(&r.b, &r.bw, t, &r.ws);
         for (0..n) |i| {
+            if (!r.fell[i]) r.type_exposure[r.start_pat[i]] += 1;
+        }
+        if (r.cfg.core_share > 0) {
+            r.coreTake(t);
+            return;
+        }
+        for (0..n) |i| {
             if (r.fell[i] or r.b.px[i].last_flash != t) continue;
             if (r.cfg.vacuum_only and r.b.fired[i]) continue; // ordinary flash, not a region flash
             r.fell[i] = true;
             r.waiting[i] = true;
             r.arrivals += 1;
+            if (t < r.fall_hist.len) r.fall_hist[@intCast(t)] += 1;
+        }
+    }
+
+    var avail_idx: [n]u16 = undefined;
+
+    fn coreTake(r: *Run, t: i64) void {
+        var m: usize = 0;
+        for (0..n) |i| {
+            if (r.fell[i] or r.b.px[i].memoryTotal() == 0) continue;
+            avail_idx[m] = @intCast(i);
+            m += 1;
+        }
+        r.avail_sum += m;
+        r.carry += @as(f64, @floatFromInt(m)) * r.cfg.core_share;
+        var take: usize = @intFromFloat(@floor(r.carry));
+        if (take > m) take = m;
+        r.carry -= @floatFromInt(take);
+        const Ctx = struct {
+            b: *const px.Grid,
+            fn more(ctx: @This(), x: u16, y: u16) bool {
+                const mx = ctx.b.px[x].memoryTotal();
+                const my = ctx.b.px[y].memoryTotal();
+                return if (mx != my) mx > my else x < y;
+            }
+        };
+        std.sort.pdq(u16, avail_idx[0..m], Ctx{ .b = &r.b }, Ctx.more);
+        for (avail_idx[0..take]) |i| {
+            r.fell[i] = true;
+            r.waiting[i] = true;
+            r.arrivals += 1;
+            r.type_falls[r.start_pat[i]] += 1;
             if (t < r.fall_hist.len) r.fall_hist[@intCast(t)] += 1;
         }
     }
