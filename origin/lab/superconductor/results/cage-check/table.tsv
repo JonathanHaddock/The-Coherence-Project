@@ -1,0 +1,7 @@
+compound	family	lambda	Tc_paper	omega_log_K	omega_source	AD_mu0.10	AD_mu0.13	AD_mu0.16	source
+SrPbB6C6	boron-carbon	1.4	49	417	published	48.0	43.1	38.4	arXiv 2210.05042
+BaPbB6C6	boron-carbon	1.28	54	400	published	41.4	36.8	32.4	arXiv 2210.05042
+Rb0.5Sr0.5B3C3	boron-carbon	2.06	78	467	backed out	78.0	72.0	66.3	arXiv 2108.11026
+KPbB6C6	boron-carbon	2.67	88	433	backed out	88.0	82.0	76.4	arXiv 2210.05042
+Mg2IrH6 (lambda 2.3)	hydrogen	2.3	160	878	backed out	160.0	148.5	137.4	arXiv 2310.07562
+Mg2IrH6 (lambda 2.5)	hydrogen	2.5	175	903	backed out	175.0	162.8	151.2	arXiv 2310.07562

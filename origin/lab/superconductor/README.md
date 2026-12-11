@@ -239,3 +239,22 @@ Gain from spin glue J 1, same shape, same lattice glue (`runs.tsv`):
 **Limit on this test:** the bond glue here lets a vibration at either end change the hop (`x_i + x_j`). The strict bond-stretching kind, where the two ends move apart (`x_i − x_j` along the bond direction), needs displacement directions on every ion and was not tested.
 
 **Conclusion for the two-layer crystal:** both kinds of lattice glue tested weaken spin glue's four-lobed pairs by about a quarter. A hydrogen layer added for lattice glue would most likely lower a nickel-oxide layer's transition temperature, not raise it. The design is dropped.
+
+## Cage check: how fragile are published normal-pressure predictions? (`results/cage-check/`)
+
+Not a simulation of real atoms: the lab's Allen–Dynes formula (`tc.js`) run on each paper's own numbers. Where a paper gives the coupling λ and Tc but not the average vibration frequency ω_log, ω_log is backed out so the formula reproduces the paper's Tc at μ* 0.10; then Tc is re-run at μ* 0.13 and 0.16, the range the papers themselves use. `node results/cage-check/check.js`.
+
+| Compound | Family | λ | Paper Tc | ω_log (K) | Tc at μ* 0.10 / 0.13 / 0.16 |
+|---|---|---|---|---|---|
+| SrPbB6C6 | boron–carbon | 1.40 | 49 K | 417 (published) | 48 / 43 / 38 K |
+| BaPbB6C6 | boron–carbon | 1.28 | 54 K | 400 (published) | 41 / 37 / 32 K |
+| Rb0.5Sr0.5B3C3 | boron–carbon | 2.06 | 78 K | 467 (backed out) | 78 / 72 / 66 K |
+| KPbB6C6 | boron–carbon | 2.67 | 88 K | 433 (backed out) | 88 / 82 / 76 K |
+| Mg2IrH6 | hydrogen | 2.3–2.5 | 160–175 K | 878–903 (backed out) | 160–175 / 149–163 / 137–151 K |
+
+Checks: where ω_log is published, the lab formula gives 48 K against the paper's 49 K (SrPb) and 41 K against 54 K (BaPb): the simpler formula can sit up to a quarter below the papers' fuller method at this coupling.
+
+Reading:
+- Coupling is similar in both families (λ about 2–2.7 at the top); the hydrogen cage's predicted lead comes from vibrating about twice as fast (ω_log about 900 K vs 430–470 K).
+- With the less generous μ*, the best boron–carbon predictions fall to 66–76 K, at or below liquid nitrogen (77 K).
+- Track record: the made boron–carbon cage (SrB3C3) matched its prediction (about 20 K at 40 GPa, PRR 5, 013012); the made hydrogen sibling Mg2RhH6 came in at about half its prediction (18–29 K against 45–60 K). Applying each family's record, KPbB6C6 (76–88 K) and Mg2IrH6 (about 70–90 K if it overshoots like its sibling) land in the same range, and only the boron–carbon family has survived release to normal pressure.
