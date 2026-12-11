@@ -5,6 +5,9 @@
 // The J term is spin glue: two electrons in a spin singlet on neighbouring sites gain -J per bond
 // between them. In a real material this comes from the magnetic background of all the other electrons;
 // a two-electron model can't generate it, so J stands in for that background (a t-J-style term).
+//       - a sum_<ij>,s (x_i + x_j) (c+_is c_js + h.c.),  x = b + b+
+// The a term is bond glue: a vibration changes how easily an electron hops along a bond, instead of
+// pulling on a single site (the g term). It acts between neighbours, not on one site.
 // One electron, and two electrons in a spin singlet. Phonons truncated to at most Nmax quanta in total.
 // Ground states by Lanczos (complex, so a twist can be threaded through the box).
 //
@@ -56,12 +59,13 @@
       if (s === N) { idx.set(v.join(","), states.length); states.push(Uint8Array.from(v)); return; }
       for (let k = 0; k <= left; k++) { v[s] = k; rec(s + 1, left - k); } v[s] = 0;
     })(0, Nmax);
-    const P = states.length, up = new Int32Array(P * N).fill(-1), tot = new Int32Array(P);
+    const P = states.length, up = new Int32Array(P * N).fill(-1), down = new Int32Array(P * N).fill(-1), tot = new Int32Array(P);
     states.forEach((st, p) => {
       let t = 0; for (const x of st) t += x; tot[p] = t;
       if (t < Nmax) for (let s = 0; s < N; s++) { const w = Array.from(st); w[s]++; up[p * N + s] = idx.get(w.join(",")); }
     });
-    return { P, states, up, tot, idx };
+    for (let p = 0; p < P; p++) for (let s = 0; s < N; s++) { const q = up[p * N + s]; if (q >= 0) down[q * N + s] = p; }
+    return { P, states, up, down, tot, idx };
   }
   // electron configurations and complex hopping amplitudes for twist theta
   function electrons(L, two, theta) {
@@ -69,24 +73,26 @@
     if (!two) for (let i = 0; i < L.N; i++) { id.set(i + "", conf.length); conf.push([i]); }
     else for (let i = 0; i < L.N; i++) for (let j = i; j < L.N; j++) { id.set(i + "," + j, conf.length); conf.push([i, j]); }
     const ph = dx => [Math.cos(theta * dx / L.Wx), Math.sin(theta * dx / L.Wx)];
-    const hop = conf.map(c => {
-      const out = new Map();
+    const bondHops = [];
+    const hop = conf.map((c, ci) => {
+      const out = new Map(), bh = [];
+      bondHops.push(bh);
       // amplitude for moving an electron from a to b (dx = displacement): -t e^{i phi}, scaled by f
-      const add = (c2, dx, f) => { const k = id.get(key(c2)), [cr, ci] = ph(dx), o = out.get(k) || [0, 0]; o[0] -= f * cr; o[1] -= f * ci; out.set(k, o); };
-      if (c.length === 1) for (const [n, dx] of L.nb[c[0]]) add([n], dx, 1);
+      const add = (c2, dx, f, a, b) => { const k = id.get(key(c2)), [cr, ci] = ph(dx), o = out.get(k) || [0, 0]; o[0] -= f * cr; o[1] -= f * ci; out.set(k, o); bh.push([k, f, a, b]); };
+      if (c.length === 1) for (const [n, dx] of L.nb[c[0]]) add([n], dx, 1, c[0], n);
       else {
         const [i, j] = c;
         if (i !== j) {
-          for (const [n, dx] of L.nb[i]) add([n, j], dx, n === j ? Math.SQRT2 : 1);
-          for (const [n, dx] of L.nb[j]) add([i, n], dx, n === i ? Math.SQRT2 : 1);
-        } else for (const [n, dx] of L.nb[i]) add([i, n], dx, Math.SQRT2);
+          for (const [n, dx] of L.nb[i]) add([n, j], dx, n === j ? Math.SQRT2 : 1, i, n);
+          for (const [n, dx] of L.nb[j]) add([i, n], dx, n === i ? Math.SQRT2 : 1, j, n);
+        } else for (const [n, dx] of L.nb[i]) add([i, n], dx, Math.SQRT2, i, n);
       }
       return [...out.entries()].map(([k, [r, im]]) => [k, r, im]);
     });
     const occ = conf.map(c => { const m = new Map(); for (const s of c) m.set(s, (m.get(s) || 0) + 1); return [...m.entries()]; });
     // singlet on neighbouring sites: number of bonds between them (spin glue gives -J per bond)
     const nnb = conf.map(c => (c.length === 2 && c[0] !== c[1]) ? L.bonds(c[0], c[1]) : 0);
-    return { conf, hop, occ, nnb, id, key, n: conf.length };
+    return { conf, hop, occ, nnb, id, key, bondHops, n: conf.length };
   }
   // y = H x (complex: re/im arrays)
   function applyH(xr, xi, yr, yi, E, Ph, prm, N) {
@@ -97,6 +103,14 @@
         const b = e * P + p, ar = xr[b], ai = xi[b]; if (ar === 0 && ai === 0) continue;
         const d = onsite + prm.w0 * Ph.tot[p]; yr[b] += d * ar; yi[b] += d * ai;
         for (const [e2, hr, hi] of hops) { const t = e2 * P + p; yr[t] += hr * ar - hi * ai; yi[t] += hr * ai + hi * ar; }
+        if (prm.a) for (const [e2, f, sa, sb] of E.bondHops[e]) {
+          // -a f (x_sa + x_sb) moves the electron and adds or removes one phonon on either end of the bond
+          for (const s of [sa, sb]) {
+            const n = Ph.states[p][s], qu = Ph.up[p * N + s], qd = Ph.down[p * N + s];
+            if (qu >= 0) { const amp = -prm.a * f * Math.sqrt(n + 1), t = e2 * P + qu; yr[t] += amp * ar; yi[t] += amp * ai; }
+            if (qd >= 0) { const amp = -prm.a * f * Math.sqrt(n), t = e2 * P + qd; yr[t] += amp * ar; yi[t] += amp * ai; }
+          }
+        }
         for (const [s, ns] of occ) {
           const q = Ph.up[p * N + s]; if (q < 0) continue;
           const amp = prm.g * ns * Math.sqrt(Ph.states[p][s] + 1), t = e * P + q;
@@ -187,7 +201,9 @@
       }
       sector = { perm, sgn: prm.shape === "round" ? 1 : -1 };
     }
-    const g1 = ground(E1, Ph, prm, L.N, false), g2 = ground(E2, Ph, prm, L.N, true, 160, sector); let same = 0, rsum = 0, nph = 0;
+    const g1 = ground(E1, Ph, prm, L.N, false);
+    if (prm.only1) return { E1: g1.E0 };
+    const g2 = ground(E2, Ph, prm, L.N, true, 160, sector); let same = 0, rsum = 0, nph = 0;
     for (let e = 0; e < E2.n; e++) {
       const [i, j] = E2.conf[e], d = L.disp(i, j);
       let w = 0; for (let p = 0; p < P; p++) { const k = e * P + p, a = g2.vr[k] ** 2 + g2.vi[k] ** 2; w += a; nph += a * Ph.tot[p]; }
@@ -228,9 +244,9 @@
   if (typeof module !== "undefined") module.exports = api; else root.SCLayer2 = api;
   if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) {
     const a = Object.fromEntries(process.argv.slice(2).map(s => s.split("=")));
-    const prm = { shape: a.shape || "any", lattice: a.lattice || "square", g: +(a.g ?? 1), w0: +(a.w0 ?? 1), U: +(a.U ?? 0), J: +(a.J ?? 0), Lx: +(a.Lx ?? 3), Ly: +(a.Ly ?? 3), Nmax: +(a.Nmax ?? 8), mass: a.mass === "1", theta: +(a.theta ?? 0.4) };
+    const prm = { shape: a.shape || "any", lattice: a.lattice || "square", g: +(a.g ?? 1), w0: +(a.w0 ?? 1), U: +(a.U ?? 0), J: +(a.J ?? 0), a: +(a.a ?? 0), Lx: +(a.Lx ?? 3), Ly: +(a.Ly ?? 3), Nmax: +(a.Nmax ?? 8), mass: a.mass === "1", theta: +(a.theta ?? 0.4) };
     const r = solve(prm);
-    if (a.header === "1") console.log("lattice\tLx\tLy\tsites\tNmax\tg\tw0\tU\tJ\tshape\tlambda\tE1\tE2\tEb\tonsite_share\tmean_pair_distance\tphonons\tpair_mass_ratio\tstates");
-    console.log([prm.lattice, prm.Lx, prm.Ly, r.N, prm.Nmax, prm.g, prm.w0, prm.U, prm.J, r.shape.toFixed(3), r.lambda.toFixed(3), r.E1.toFixed(5), r.E2.toFixed(5), r.Eb.toFixed(5), r.onsite.toFixed(4), r.meanR.toFixed(4), r.phonons.toFixed(3), r.massRatio !== undefined ? r.massRatio.toFixed(3) : "", r.states].join("\t"));
+    if (a.header === "1") console.log("lattice\tLx\tLy\tsites\tNmax\tg\ta\tw0\tU\tJ\tshape\tlambda\tE1\tE2\tEb\tonsite_share\tmean_pair_distance\tphonons\tpair_mass_ratio\tstates");
+    console.log([prm.lattice, prm.Lx, prm.Ly, r.N, prm.Nmax, prm.g, prm.a, prm.w0, prm.U, prm.J, r.shape.toFixed(3), r.lambda.toFixed(3), r.E1.toFixed(5), r.E2.toFixed(5), r.Eb.toFixed(5), r.onsite.toFixed(4), r.meanR.toFixed(4), r.phonons.toFixed(3), r.massRatio !== undefined ? r.massRatio.toFixed(3) : "", r.states].join("\t"));
   }
 })(this);

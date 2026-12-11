@@ -218,3 +218,24 @@ The measure is how much spin glue lowers the pair's energy at a fixed amount of 
 **Limits:** two electrons only (no electron background), 4×4 box, phonons truncated at 4 quanta (energies are upper bounds), four-lobed sector includes pairs with nonzero total momentum.
 
 **Consequence for the two-layer crystal design:** a hydrogen layer whose vibrations act on single sites (the usual kind) would weaken the nickel-oxide layer's spin glue, not add to it. The design only makes sense if the hydrogen layer's vibrations act *between* neighbouring sites, stretching bonds rather than squeezing single atoms, since a pull between neighbours suits a pair that keeps its electrons on neighbouring sites.
+
+## Experiment: does glue between neighbours rescue the four-lobed pair? (`results/bond-glue/`)
+
+The two-glue run showed on-site lattice glue undercutting spin glue in the four-lobed shape. The rescue condition for the two-layer crystal was lattice glue that acts between neighbours instead of on one site.
+
+**Added to `layer2.js`:** `a=`, bond glue: a vibration at either end of a bond changes how easily an electron hops along it, `−a (x_i + x_j)` on every hop. `only1=1` solves one electron only (used for calibration).
+
+**Matched strength.** Bond glue `a` 0.18 and 0.27 shift a single electron's energy by about the same as on-site λ 0.25 and 0.5 (4×4, 4 phonon quanta: −0.32 and −0.65 vs −0.27 and −0.56), so the comparison is like for like.
+
+Gain from spin glue J 1, same shape, same lattice glue (`runs.tsv`):
+
+| | none | on-site λ 0.25 | on-site λ 0.5 | bond a 0.18 | bond a 0.27 |
+|---|---|---|---|---|---|
+| Round pair | −0.251 | −0.264 | −0.283 | −0.264 | −0.277 |
+| Four-lobed pair | −0.387 | −0.287 | −0.325 | −0.279 | −0.297 |
+
+**Reading:** bond glue undercuts spin glue in the four-lobed shape by 23–28%, as much as on-site glue (16–26%) or slightly more. For round pairs it adds, as on-site glue does. Glue between neighbours does not rescue the four-lobed pair in this model.
+
+**Limit on this test:** the bond glue here lets a vibration at either end change the hop (`x_i + x_j`). The strict bond-stretching kind, where the two ends move apart (`x_i − x_j` along the bond direction), needs displacement directions on every ion and was not tested.
+
+**Conclusion for the two-layer crystal:** both kinds of lattice glue tested weaken spin glue's four-lobed pairs by about a quarter. A hydrogen layer added for lattice glue would most likely lower a nickel-oxide layer's transition temperature, not raise it. The design is dropped.
