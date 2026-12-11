@@ -1,6 +1,10 @@
 // ORIGIN lab: superconductor, layer 2 ("is the pair real, and can it move?"). Quantum, exact.
 // Holstein-Hubbard model on a small periodic 2D lattice (square, triangular or honeycomb):
 //   H = -t sum_<ij>,s e^{i phi_ij} c+_is c_js + w0 sum_i b+_i b_i + g sum_i n_i (b+_i + b_i) + U sum_i n_iup n_idown
+//       + J sum_<ij> (S_i.S_j - n_i n_j / 4)
+// The J term is spin glue: two electrons in a spin singlet on neighbouring sites gain -J per bond
+// between them. In a real material this comes from the magnetic background of all the other electrons;
+// a two-electron model can't generate it, so J stands in for that background (a t-J-style term).
 // One electron, and two electrons in a spin singlet. Phonons truncated to at most Nmax quanta in total.
 // Ground states by Lanczos (complex, so a twist can be threaded through the box).
 //
@@ -43,7 +47,8 @@
       }
       nb.push(out);
     }
-    return { N, nb, disp, Wx: A1[0], type };
+    const bonds = (i, j) => nb[i].filter(([k]) => k === j).length;
+    return { N, nb, disp, Wx: A1[0], type, sites, bonds, Lx, Ly, id };
   }
   function phonons(N, Nmax) {
     const states = [], idx = new Map(), v = new Array(N).fill(0);
@@ -56,7 +61,7 @@
       let t = 0; for (const x of st) t += x; tot[p] = t;
       if (t < Nmax) for (let s = 0; s < N; s++) { const w = Array.from(st); w[s]++; up[p * N + s] = idx.get(w.join(",")); }
     });
-    return { P, states, up, tot };
+    return { P, states, up, tot, idx };
   }
   // electron configurations and complex hopping amplitudes for twist theta
   function electrons(L, two, theta) {
@@ -79,13 +84,15 @@
       return [...out.entries()].map(([k, [r, im]]) => [k, r, im]);
     });
     const occ = conf.map(c => { const m = new Map(); for (const s of c) m.set(s, (m.get(s) || 0) + 1); return [...m.entries()]; });
-    return { conf, hop, occ, n: conf.length };
+    // singlet on neighbouring sites: number of bonds between them (spin glue gives -J per bond)
+    const nnb = conf.map(c => (c.length === 2 && c[0] !== c[1]) ? L.bonds(c[0], c[1]) : 0);
+    return { conf, hop, occ, nnb, id, key, n: conf.length };
   }
   // y = H x (complex: re/im arrays)
   function applyH(xr, xi, yr, yi, E, Ph, prm, N) {
     const P = Ph.P; yr.fill(0); yi.fill(0);
     for (let e = 0; e < E.n; e++) {
-      const c = E.conf[e], onsite = (c.length === 2 && c[0] === c[1]) ? prm.U : 0, hops = E.hop[e], occ = E.occ[e];
+      const c = E.conf[e], onsite = ((c.length === 2 && c[0] === c[1]) ? prm.U : 0) - (prm.J || 0) * E.nnb[e], hops = E.hop[e], occ = E.occ[e];
       for (let p = 0; p < P; p++) {
         const b = e * P + p, ar = xr[b], ai = xi[b]; if (ar === 0 && ai === 0) continue;
         const d = onsite + prm.w0 * Ph.tot[p]; yr[b] += d * ar; yi[b] += d * ai;
@@ -117,10 +124,23 @@
     return v;
   }
   // Lanczos; wantVec -> second pass rebuilds the ground state (real part used for observables at theta 0)
-  function ground(E, Ph, prm, N, wantVec, iters = 160) {
+  // sector: { perm, sgn } keeps every Lanczos vector in the +1 (sgn 1) or -1 (sgn -1) sector of a symmetry
+  function project(xr, xi, sector) {
+    if (!sector) return;
+    // 90-degree rotation R has R^4 = 1, so the projector onto eigenvalue sgn is (1 + sgn R + R^2 + sgn R^3) / 4
+    const { perm, sgn } = sector, D = xr.length, tr = Float64Array.from(xr), ti = Float64Array.from(xi);
+    for (let k = 0; k < D; k++) {
+      const k1 = perm[k], k2 = perm[k1], k3 = perm[k2];
+      xr[k] = 0.25 * (tr[k] + sgn * tr[k1] + tr[k2] + sgn * tr[k3]);
+      xi[k] = 0.25 * (ti[k] + sgn * ti[k1] + ti[k2] + sgn * ti[k3]);
+    }
+  }
+  function ground(E, Ph, prm, N, wantVec, iters = 160, sector = null) {
     const D = E.n * Ph.P; let r = 12345; const rnd = () => { r = (r * 1103515245 + 12345) >>> 0; return r / 4294967296 - 0.5; };
     const v0r = new Float64Array(D), v0i = new Float64Array(D); let nr = 0;
-    for (let i = 0; i < D; i++) { v0r[i] = rnd(); nr += v0r[i] * v0r[i]; } nr = Math.sqrt(nr); for (let i = 0; i < D; i++) v0r[i] /= nr;
+    for (let i = 0; i < D; i++) v0r[i] = rnd();
+    project(v0r, v0i, sector);
+    for (let i = 0; i < D; i++) nr += v0r[i] * v0r[i]; nr = Math.sqrt(nr); for (let i = 0; i < D; i++) v0r[i] /= nr;
     const run = coef => {
       let vr = Float64Array.from(v0r), vi = Float64Array.from(v0i), pr = new Float64Array(D), pi = new Float64Array(D);
       const wr = new Float64Array(D), wi = new Float64Array(D), a = [], b = [];
@@ -129,6 +149,7 @@
       for (let k = 0; k < K; k++) {
         if (gr) for (let i = 0; i < D; i++) { gr[i] += coef[k] * vr[i]; gi[i] += coef[k] * vi[i]; }
         applyH(vr, vi, wr, wi, E, Ph, prm, N);
+        project(wr, wi, sector);
         let al = 0; for (let i = 0; i < D; i++) al += wr[i] * vr[i] + wi[i] * vi[i]; a.push(al);
         const bp = k ? b[k - 1] : 0;
         for (let i = 0; i < D; i++) { wr[i] -= al * vr[i] + bp * pr[i]; wi[i] -= al * vi[i] + bp * pi[i]; }
@@ -149,14 +170,48 @@
   function solve(prm) {
     const L = lattice(prm.lattice, prm.Lx, prm.Ly), Ph = phonons(L.N, prm.Nmax);
     const E1 = electrons(L, false, 0), E2 = electrons(L, true, 0);
-    const g1 = ground(E1, Ph, prm, L.N, false), g2 = ground(E2, Ph, prm, L.N, true);
-    const P = Ph.P; let same = 0, rsum = 0, nph = 0;
+    const P = Ph.P;
+    // 90-degree rotation as a permutation of the two-electron basis (square, Lx = Ly)
+    let sector = null;
+    if (prm.shape && prm.shape !== "any") {
+      const rot = new Int32Array(L.N);
+      for (let y = 0; y < L.Ly; y++) for (let x = 0; x < L.Lx; x++) rot[L.id(x, y, 0)] = L.id(-y, x, 0);
+      const perm = new Int32Array(E2.n * P);
+      for (let e = 0; e < E2.n; e++) {
+        const [i, j] = E2.conf[e], e2 = E2.id.get(E2.key([rot[i], rot[j]]));
+        for (let p = 0; p < P; p++) {
+          const st = Ph.states[p], w = new Array(L.N);
+          for (let s = 0; s < L.N; s++) w[rot[s]] = st[s];
+          perm[e * P + p] = e2 * P + Ph.idx.get(w.join(","));
+        }
+      }
+      sector = { perm, sgn: prm.shape === "round" ? 1 : -1 };
+    }
+    const g1 = ground(E1, Ph, prm, L.N, false), g2 = ground(E2, Ph, prm, L.N, true, 160, sector); let same = 0, rsum = 0, nph = 0;
     for (let e = 0; e < E2.n; e++) {
       const [i, j] = E2.conf[e], d = L.disp(i, j);
       let w = 0; for (let p = 0; p < P; p++) { const k = e * P + p, a = g2.vr[k] ** 2 + g2.vi[k] ** 2; w += a; nph += a * Ph.tot[p]; }
       rsum += w * Math.hypot(d[0], d[1]); if (i === j) same += w;
     }
-    const out = { E1: g1.E0, E2: g2.E0, Eb: g2.E0 - 2 * g1.E0, onsite: same, meanR: rsum, phonons: nph,
+    // Pair shape: overlap of the ground state with itself rotated by 90 degrees (square lattice).
+    // +1 = round (same sign in every direction), -1 = four-lobed (sign flips between x and y).
+    let shape = NaN;
+    if (prm.lattice === "square" && L.Lx === L.Ly) {
+      const rot = new Int32Array(L.N);
+      for (let y = 0; y < L.Ly; y++) for (let x = 0; x < L.Lx; x++) rot[L.id(x, y, 0)] = L.id(-y, x, 0);
+      let ov = 0;
+      for (let e = 0; e < E2.n; e++) {
+        const [i, j] = E2.conf[e], e2 = E2.id.get(E2.key([rot[i], rot[j]]));
+        for (let p = 0; p < P; p++) {
+          const st = Ph.states[p], w = new Array(L.N);
+          for (let s = 0; s < L.N; s++) w[rot[s]] = st[s];
+          const q = Ph.idx.get(w.join(","));
+          ov += g2.vr[e * P + p] * g2.vr[e2 * P + q] + g2.vi[e * P + p] * g2.vi[e2 * P + q];
+        }
+      }
+      shape = ov;
+    }
+    const out = { E1: g1.E0, E2: g2.E0, Eb: g2.E0 - 2 * g1.E0, shape, onsite: same, meanR: rsum, phonons: nph,
       lambda: prm.g * prm.g / (prm.w0 * HALF_BW[prm.lattice]), states: E2.n * P, N: L.N };
     if (prm.mass) {
       // twist theta: pair momentum K = 2 theta / Wx; band mass of one free electron from the same twist
@@ -173,9 +228,9 @@
   if (typeof module !== "undefined") module.exports = api; else root.SCLayer2 = api;
   if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) {
     const a = Object.fromEntries(process.argv.slice(2).map(s => s.split("=")));
-    const prm = { lattice: a.lattice || "square", g: +(a.g ?? 1), w0: +(a.w0 ?? 1), U: +(a.U ?? 0), Lx: +(a.Lx ?? 3), Ly: +(a.Ly ?? 3), Nmax: +(a.Nmax ?? 8), mass: a.mass === "1", theta: +(a.theta ?? 0.4) };
+    const prm = { shape: a.shape || "any", lattice: a.lattice || "square", g: +(a.g ?? 1), w0: +(a.w0 ?? 1), U: +(a.U ?? 0), J: +(a.J ?? 0), Lx: +(a.Lx ?? 3), Ly: +(a.Ly ?? 3), Nmax: +(a.Nmax ?? 8), mass: a.mass === "1", theta: +(a.theta ?? 0.4) };
     const r = solve(prm);
-    if (a.header === "1") console.log("lattice\tLx\tLy\tsites\tNmax\tg\tw0\tU\tlambda\tE1\tE2\tEb\tonsite_share\tmean_pair_distance\tphonons\tpair_mass_ratio\tstates");
-    console.log([prm.lattice, prm.Lx, prm.Ly, r.N, prm.Nmax, prm.g, prm.w0, prm.U, r.lambda.toFixed(3), r.E1.toFixed(5), r.E2.toFixed(5), r.Eb.toFixed(5), r.onsite.toFixed(4), r.meanR.toFixed(4), r.phonons.toFixed(3), r.massRatio !== undefined ? r.massRatio.toFixed(3) : "", r.states].join("\t"));
+    if (a.header === "1") console.log("lattice\tLx\tLy\tsites\tNmax\tg\tw0\tU\tJ\tshape\tlambda\tE1\tE2\tEb\tonsite_share\tmean_pair_distance\tphonons\tpair_mass_ratio\tstates");
+    console.log([prm.lattice, prm.Lx, prm.Ly, r.N, prm.Nmax, prm.g, prm.w0, prm.U, prm.J, r.shape.toFixed(3), r.lambda.toFixed(3), r.E1.toFixed(5), r.E2.toFixed(5), r.Eb.toFixed(5), r.onsite.toFixed(4), r.meanR.toFixed(4), r.phonons.toFixed(3), r.massRatio !== undefined ? r.massRatio.toFixed(3) : "", r.states].join("\t"));
   }
 })(this);

@@ -188,3 +188,33 @@ Runner: `node pairing.js g T seed ne steps lattice U`. Data: `results/triangular
 - **Triangular resists droplets.** At g 1.3, square collapses into droplets (λ about 65 at U 1 and 26 at U 3), while triangular stays spread out with λ about 0.2. Each ion has 6 springs, so the lattice is stiffer and the same g gives a much smaller λ.
 - **Repulsion (U 3) spreads electrons out** (wake at delay 1 falls from about 0.55 to 0.2–0.25). It does not create correlated pairs.
 - Reading: pair motion, k/−k correlation and the light-pair window are quantum effects. They appear in layer 2's exact solution and not in classical point electrons. The g values here are not matched in λ across lattices, so a fair next comparison would scan g on the triangular lattice up to λ ≈ 0.5–1.
+
+## Experiment: do lattice glue and spin glue add or fight? (`results/two-glues/`)
+
+Question from the nickelate pressure result (Nature, Dec 2026): could one crystal combine lattice glue (a hydrogen layer) with spin glue (a nickel-oxide layer)? If the two glues fight, the design has no reason to exist.
+
+**Added to `layer2.js`:**
+- `J=`: spin glue. Two electrons in a spin singlet on neighbouring sites gain −J per bond between them (a t-J-style term). In a real material this comes from the magnetic background of all the other electrons; a two-electron model can't generate it, so J stands in for that background.
+- `shape=round|lobed`: holds the pair in one shape. A 90-degree turn leaves a round pair unchanged and flips the sign of a four-lobed one; the projector (1 ± R + R² ± R³)/4 keeps every Lanczos vector in that sector. `shape` column in the output: +1 round, −1 four-lobed.
+
+Checks: with no coupling, round sector E₂ = −8 and four-lobed sector E₂ = −6 (the lowest free two-electron state of each shape on 4×4). Old results unchanged (U 4, λ 0.5, 3×3, Nmax 8: E_b −0.08 as before).
+
+**Run:** 4×4 square, U 4, lattice glue λ 0 / 0.25 / 0.5, spin glue J 0 / 0.5 / 1, phonons up to 4 quanta. `run.sh`, `runs.tsv`.
+
+The measure is how much spin glue lowers the pair's energy at a fixed amount of lattice glue (gain from J, same shape, same λ). This cancels each shape's own floor.
+
+| | λ 0 | λ 0.25 | λ 0.5 |
+|---|---|---|---|
+| Round pair: gain from J 0.5 | −0.119 | −0.125 | −0.133 |
+| Round pair: gain from J 1 | −0.251 | −0.264 | −0.283 |
+| Four-lobed pair: gain from J 0.5 | −0.185 | −0.135 | −0.153 |
+| Four-lobed pair: gain from J 1 | −0.387 | −0.287 | −0.325 |
+
+**Reading:**
+- **Round pairs: the glues add**, slightly more than the sum. At λ 0.5 and J 1 the combined binding is about 7% stronger than lattice glue and spin glue counted separately.
+- **Four-lobed pairs: lattice glue undercuts spin glue** by 16–26%. Lattice glue here acts on one site (it pulls both electrons onto the same spot), and a four-lobed pair has to keep them apart, so it pays for that pull instead of using it.
+- Spin glue's real-material shape (in copper oxides, and most likely nickelates) is the four-lobed one, which appears only when the lattice is nearly full of electrons. A two-electron model sits at the bottom of the band, where round pairs win, so it can't show which shape the real material picks. It does show that **on-site lattice glue works against the four-lobed shape.**
+
+**Limits:** two electrons only (no electron background), 4×4 box, phonons truncated at 4 quanta (energies are upper bounds), four-lobed sector includes pairs with nonzero total momentum.
+
+**Consequence for the two-layer crystal design:** a hydrogen layer whose vibrations act on single sites (the usual kind) would weaken the nickel-oxide layer's spin glue, not add to it. The design only makes sense if the hydrogen layer's vibrations act *between* neighbouring sites, stretching bonds rather than squeezing single atoms, since a pull between neighbours suits a pair that keeps its electrons on neighbouring sites.
